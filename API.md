@@ -196,3 +196,16 @@ curl http://localhost:8000/api/public/catalog
 | GET | `/api/attachments/:id` | Bearer | The file bytes with its content type. |
 
 The `attachments` table is created automatically on first use (also in `server/schema.sql`); no manual migration is needed. A purchase order stores only `challan: { id, name, mime, size }`, plus `orderNo` and `receivedBy`.
+
+## Public catalog fields (security)
+
+`GET /api/public/catalog` returns only storefront-safe fields (`server/src/publicView.ts`):
+products without cost/wholesale price, supplier, stock or alert levels (and without `retailPrice`
+when the website hides prices); settings limited to display options, shop contacts and brand logos.
+The SMS credentials are never sent. `POST /api/public/quote` only creates new leads (409 if the id exists).
+
+## Save failures
+
+The client checks every `PUT`. Failed saves are kept in `localStorage.amanat_unsynced`, shown in a
+banner, retried on reconnect, and re-sent before `/api/state` is loaded at the next login.
+`replaceCollection` drops repeated ids instead of failing the whole save.

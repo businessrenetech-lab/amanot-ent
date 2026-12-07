@@ -25,6 +25,7 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { getPool } from './db';
+import { publicProducts, publicSettings } from './publicView';
 import {
   getAllState,
   replaceCollection,
@@ -32,6 +33,7 @@ import {
   getCollectionItems,
   getSingleton,
   upsertItem,
+  getItemById,
 } from './repo';
 import {
   COLLECTION_BY_KEY,
@@ -91,7 +93,7 @@ app.get(
   }),
 );
 
-// Storefront needs products + display settings only (no financials).
+// Storefront needs products + display settings only: no costs, suppliers, stock or SMS keys.
 app.get(
   '/api/public/catalog',
   wrap(async (_req, res) => {
@@ -101,7 +103,7 @@ app.get(
       getSingleton('brands'),
       getSingleton('categories'),
     ]);
-    res.json({ products, settings, masterLists: { brands, categories } });
+    res.json({ products: publicProducts(products, settings), settings: publicSettings(settings), masterLists: { brands, categories } });
   }),
 );
 
@@ -113,7 +115,10 @@ app.post(
     if (!q || typeof q !== 'object' || !q.id) {
       return res.status(400).json({ error: 'invalid_quotation' });
     }
-    await upsertItem(COLLECTION_BY_KEY['quotations'], q);
+    // Visitors may only add new leads, never overwrite an existing record.
+    const def = COLLECTION_BY_KEY['quotations'];
+    if (await getItemById(def, String(q.id))) return res.status(409).json({ error: 'exists' });
+    await upsertItem(def, { ...q, id: String(q.id), source: 'website_inquiry' });
     res.json({ ok: true, id: q.id });
   }),
 );

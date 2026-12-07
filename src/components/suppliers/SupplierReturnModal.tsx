@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { getCompatiblePaymentAccounts } from '../../utils/paymentAccounts';
 import { X, Undo2, Check, Plus, Trash2 } from 'lucide-react';
 
 interface SupplierReturnModalProps {
@@ -7,7 +8,8 @@ interface SupplierReturnModalProps {
 }
 
 export const SupplierReturnModal: React.FC<SupplierReturnModalProps> = ({ onClose }) => {
-  const { suppliers, products, activeBusiness, addSupplierReturn } = useApp();
+  const { suppliers, products, activeBusiness, addSupplierReturn, accounts } = useApp();
+  const [receiveAccountId, setReceiveAccountId] = useState('');
 
   const availableSuppliers = suppliers.filter(
     (s) => activeBusiness === 'all' || s.business === activeBusiness
@@ -137,6 +139,7 @@ export const SupplierReturnModal: React.FC<SupplierReturnModalProps> = ({ onClos
       })),
       totalRefundAmount,
       refundMode,
+      accountId: refundMode !== 'supplier_credit' ? receiveAccountId || undefined : undefined,
       reason,
       notes: notes.trim() ? notes : undefined
     });
@@ -285,6 +288,29 @@ export const SupplierReturnModal: React.FC<SupplierReturnModalProps> = ({ onClos
                 <option value="bkash_nagad">bKash / Nagad Mobile Refund</option>
               </select>
             </div>
+
+            {refundMode !== 'supplier_credit' && (() => {
+              const opts = selectedSupplier ? getCompatiblePaymentAccounts(accounts, refundMode, selectedSupplier.business) : [];
+              const value = opts.some((a) => a.id === receiveAccountId) ? receiveAccountId : opts[0]?.id || '';
+              return (
+                <div className="col-span-2">
+                  <label htmlFor="sret-account" className="text-slate-600 font-bold block mb-1">Refund received into *</label>
+                  <select
+                    id="sret-account"
+                    value={value}
+                    onChange={(e) => setReceiveAccountId(e.target.value)}
+                    className="w-full border border-slate-300 rounded-xl p-2.5 text-xs font-bold text-slate-800 bg-white"
+                  >
+                    {opts.length === 0 && <option value="">No matching account. Add one in Accounts.</option>}
+                    {opts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.accountName} (balance ৳{a.currentBalance.toLocaleString()})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })()}
 
             <div>
               <label className="text-slate-600 font-bold block mb-1">Return Reason *</label>

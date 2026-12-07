@@ -439,6 +439,9 @@ export interface SupplierPayment {
   supplierName: string;
   business: BusinessType;
   purchaseOrderId?: string;
+  /** Supplier order no. this payment settles; split across its deliveries in `allocations`. */
+  orderNo?: string;
+  allocations?: { purchaseOrderId: string; amount: number }[];
   amount: number;
   paymentDate: string;
   paymentMethod: 'cash' | 'bank' | 'mfs' | 'cheque';
@@ -465,6 +468,8 @@ export interface StockAdjustment {
   adjustmentType: 'increase' | 'decrease';
   quantity: number;
   reason: string; // e.g., Audit Variance, Found Stock, Physical Count Shift, Barcode Correction
+  /** Supplier order no. the stock change is filed under. */
+  orderNo?: string;
   notes?: string;
   performedBy: string;
   createdAt: string;
@@ -507,6 +512,9 @@ export interface SupplierReturn {
   items: SupplierReturnItem[];
   totalRefundAmount: number;
   refundMode: 'cash' | 'supplier_credit' | 'bank_transfer' | 'bkash_nagad';
+  /** Account the supplier's money refund was received into (not used for supplier credit). */
+  accountId?: string;
+  accountName?: string;
   reason: string; // e.g., Defective Batch, Wrong Specs, Overstock
   notes?: string;
   createdBy: string;
@@ -535,6 +543,9 @@ export interface CustomerReturn {
   items: CustomerReturnItem[];
   totalRefundAmount: number;
   refundMode: 'cash' | 'customer_credit' | 'bkash_nagad' | 'bank_transfer';
+  /** Account the money refund was paid from (not used for store credit). */
+  accountId?: string;
+  accountName?: string;
   restockItems: boolean;
   reason: string; // e.g., Customer Mind Change, Minor Scratch, Defective Unit
   notes?: string;

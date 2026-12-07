@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import { SupplierRequisitionModal } from './SupplierRequisitionModal';
 import { BulkProductEntryModal } from './BulkProductEntryModal';
-import { StockOrdersPanel } from './StockOrdersPanel';
+import { StockOrdersPanel, groupByOrder } from './StockOrdersPanel';
 
 export const SuppliersView: React.FC = () => {
   const {
@@ -46,6 +46,7 @@ export const SuppliersView: React.FC = () => {
     deletePurchaseOrder,
     updatePurchaseOrder,
     supplierPayments,
+    stockAdjustments,
     addSupplierPayment,
     updateSupplierPayment,
     deleteSupplierPayment,
@@ -102,6 +103,7 @@ export const SuppliersView: React.FC = () => {
   const [spVoucherNo, setSpVoucherNo] = useState<string>('');
   const [spBankSlip, setSpBankSlip] = useState<string>('');
   const [spNotes, setSpNotes] = useState<string>('');
+  const [spOrderNo, setSpOrderNo] = useState<string>('');
 
   // Date Filtering State for Supplier Payments
   const [dateFilterMode, setDateFilterMode] = useState<'all' | 'today' | 'yesterday' | 'month' | 'year' | 'custom'>('all');
@@ -213,11 +215,13 @@ export const SuppliersView: React.FC = () => {
   };
 
   // Standalone Supplier Payment Openers
-  const handleOpenAddSupplierPayment = (supId?: string) => {
+  const handleOpenAddSupplierPayment = (supId?: string, orderNo?: string, amount?: number) => {
     setEditingPayment(null);
-    setSpSupplierId(supId || (suppliers[0]?.id || ''));
-    setSpBusiness('amanot_electronics');
-    setSpAmount(10000);
+    const sid = supId || (suppliers[0]?.id || '');
+    setSpSupplierId(sid);
+    setSpBusiness(suppliers.find((x) => x.id === sid)?.business || 'amanot_electronics');
+    setSpOrderNo(orderNo || '');
+    setSpAmount(amount ?? 10000);
     setSpPaymentDate(new Date().toISOString().split('T')[0]);
     setSpPaymentMethod('cash');
     setSpAccountId(accounts[0]?.id || '');
@@ -226,7 +230,7 @@ export const SuppliersView: React.FC = () => {
     setSpChequeStatus('pending');
     setSpVoucherNo(`VCH-${Math.floor(1000 + Math.random() * 9000)}`);
     setSpBankSlip('');
-    setSpNotes('Supplier payment for inventory settlement');
+    setSpNotes(orderNo ? `Payment against order ${orderNo}` : 'Supplier payment for inventory settlement');
     setIsPaySupplierModalOpen(true);
   };
 
@@ -244,6 +248,7 @@ export const SuppliersView: React.FC = () => {
     setSpVoucherNo(sp.voucherNo || '');
     setSpBankSlip(sp.bankSlipUrl || '');
     setSpNotes(sp.notes || '');
+    setSpOrderNo(sp.orderNo || '');
     setIsPaySupplierModalOpen(true);
   };
 
@@ -284,7 +289,8 @@ export const SuppliersView: React.FC = () => {
         chequeStatus: spPaymentMethod === 'cheque' ? spChequeStatus : undefined,
         voucherNo: spVoucherNo || undefined,
         bankSlipUrl: spPaymentMethod === 'bank' || spPaymentMethod === 'mfs' ? spBankSlip || undefined : undefined,
-        notes: spNotes || undefined
+        notes: spNotes || undefined,
+        ...((spOrderNo || '') !== (editingPayment.orderNo || '') ? { orderNo: spOrderNo || undefined } : {})
       });
     } else {
       addSupplierPayment({
@@ -302,6 +308,7 @@ export const SuppliersView: React.FC = () => {
         voucherNo: spVoucherNo || undefined,
         bankSlipUrl: spPaymentMethod === 'bank' || spPaymentMethod === 'mfs' ? spBankSlip || undefined : undefined,
         notes: spNotes || undefined,
+        orderNo: spOrderNo || undefined,
         recordedBy: currentUser?.name || 'Admin'
       });
     }
@@ -567,6 +574,18 @@ export const SuppliersView: React.FC = () => {
                     );
                   })}
                 </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-slate-300 bg-slate-50 font-semibold">
+                    <td className="px-5 py-3" colSpan={3}>Total · {listedSuppliers.length} supplier{listedSuppliers.length === 1 ? '' : 's'}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {new Set(purchaseOrders.filter((po) => listedSuppliers.some((x) => x.id === po.supplierId)).map((po) => po.supplierId + '|' + (po.orderNo?.trim().toLowerCase() || po.id))).size}
+                    </td>
+                    <td className={`px-4 py-3 text-right tabular-nums ${listedSuppliers.some((x) => x.balance > 0) ? 'text-rose-700' : ''}`}>
+                      {tkf(listedSuppliers.reduce((t, x) => t + (x.balance || 0), 0))}
+                    </td>
+                    <td />
+                  </tr>
+                </tfoot>
               </table>
             </div>
           )}
@@ -671,8 +690,13 @@ export const SuppliersView: React.FC = () => {
           suppliers={visibleSuppliers}
           supplierFilter={orderSupplierFilter}
           onSupplierFilterChange={setOrderSupplierFilter}
+          stockAdjustments={stockAdjustments}
+          supplierPayments={supplierPayments}
+          settings={settings}
+          printedBy={currentUser?.name || 'Admin'}
           onReceive={() => handleOpenBulkEntry()}
-          onPayDue={handleOpenPayPODueModal}
+          onPayEntry={handleOpenPayPODueModal}
+          onPayOrder={(g) => handleOpenAddSupplierPayment(g.supplierId, g.orderNo || undefined, g.due)}
           onDelete={(po) => {
             if (confirm(`Delete stock entry ${po.id}${po.orderNo ? ` (order ${po.orderNo})` : ''}? Stock already added is not removed.`)) {
               deletePurchaseOrder(po.id);
@@ -829,7 +853,7 @@ export const SuppliersView: React.FC = () => {
                     <th className="p-3.5">Payment Date</th>
                     <th className="p-3.5">Supplier Name</th>
                     <th className="p-3.5">Business</th>
-                    <th className="p-3.5">PO Ref #</th>
+                    <th className="p-3.5">Order no.</th>
                     <th className="p-3.5">Payment Method & Account</th>
                     <th className="p-3.5">Voucher / Cheque Info</th>
                     <th className="p-3.5 text-right">Amount (BDT)</th>
@@ -863,7 +887,16 @@ export const SuppliersView: React.FC = () => {
                             </span>
                           </td>
                           <td className="p-3.5 text-slate-600 font-bold">
-                            {sp.purchaseOrderId ? `#${sp.purchaseOrderId}` : 'Direct Pay'}
+                            {sp.orderNo ? (
+                              <>
+                                <span className="block font-sans font-semibold text-slate-900">Order {sp.orderNo}</span>
+                                {sp.purchaseOrderId && <span className="text-[10px] text-slate-500">{sp.purchaseOrderId}</span>}
+                              </>
+                            ) : sp.purchaseOrderId ? (
+                              `#${sp.purchaseOrderId}`
+                            ) : (
+                              'General / advance'
+                            )}
                           </td>
                           <td className="p-3.5 font-sans">
                             <p className="font-bold text-slate-900 capitalize">{sp.paymentMethod.replace('_', ' ')}</p>
@@ -927,6 +960,15 @@ export const SuppliersView: React.FC = () => {
                     })
                   )}
                 </tbody>
+                {filteredSupplierPayments.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-300 bg-slate-50 font-semibold text-slate-900">
+                      <td className="p-3.5 font-sans" colSpan={6}>Total · {filteredSupplierPayments.length} payment{filteredSupplierPayments.length === 1 ? '' : 's'}</td>
+                      <td className="p-3.5 text-right font-mono">৳{paymentMetrics.total.toLocaleString()}</td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
           </div>
@@ -1191,7 +1233,11 @@ export const SuppliersView: React.FC = () => {
                 <label className="font-bold text-slate-700 block mb-1">Select Supplier *</label>
                 <select
                   value={spSupplierId}
-                  onChange={(e) => setSpSupplierId(e.target.value)}
+                  onChange={(e) => {
+                    setSpSupplierId(e.target.value);
+                    setSpOrderNo('');
+                    setSpBusiness(suppliers.find((x) => x.id === e.target.value)?.business || spBusiness);
+                  }}
                   className="w-full p-2.5 border rounded-xl font-bold bg-white text-slate-900"
                 >
                   {suppliers.map((s) => (
@@ -1201,6 +1247,47 @@ export const SuppliersView: React.FC = () => {
                   ))}
                 </select>
               </div>
+
+              {(() => {
+                const orders = groupByOrder(purchaseOrders.filter((po) => po.supplierId === spSupplierId)).filter((g) => g.orderNo);
+                const withDue = orders.filter((g) => g.value - g.paid > 0 || (g.orderNo || '') === spOrderNo);
+                const picked = orders.find((g) => g.orderNo === spOrderNo);
+                const pickedDue = picked ? Math.max(0, picked.value - picked.paid) : 0;
+                return (
+                  <div>
+                    <label htmlFor="sp-order" className="font-bold text-slate-700 block mb-1">Against order no.</label>
+                    <select
+                      id="sp-order"
+                      value={spOrderNo}
+                      onChange={(e) => {
+                        setSpOrderNo(e.target.value);
+                        const g = orders.find((x) => x.orderNo === e.target.value);
+                        if (g && !editingPayment) {
+                          setSpAmount(Math.max(0, g.value - g.paid));
+                          setSpNotes(`Payment against order ${g.orderNo}`);
+                        }
+                      }}
+                      className="w-full p-2.5 border rounded-xl font-bold bg-white text-slate-900"
+                    >
+                      <option value="">No specific order (general / advance)</option>
+                      {withDue.map((g) => (
+                        <option key={g.key} value={g.orderNo!}>
+                          {g.orderNo} (due ৳{Math.max(0, g.value - g.paid).toLocaleString()})
+                        </option>
+                      ))}
+                    </select>
+                    {picked && (
+                      <p className={`mt-1 text-[11px] ${spAmount > pickedDue && !editingPayment ? 'text-amber-700' : 'text-slate-500'}`}>
+                        {editingPayment
+                          ? `Order ${picked.orderNo}: ৳${picked.value.toLocaleString()} total.`
+                          : spAmount > pickedDue
+                          ? `Due on this order is ৳${pickedDue.toLocaleString()}. The extra ৳${(spAmount - pickedDue).toLocaleString()} is kept as an advance to the supplier.`
+                          : `Order ${picked.orderNo}: ৳${pickedDue.toLocaleString()} due across ${picked.entries.length} deliver${picked.entries.length === 1 ? 'y' : 'ies'}.`}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div>
                 <label className="font-bold text-slate-700 block mb-1">Payment Amount (BDT) *</label>

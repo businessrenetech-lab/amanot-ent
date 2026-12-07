@@ -210,20 +210,114 @@ export function submitPublicQuote(quote: unknown): void {
 }
 
 // --- Debounced authenticated writes ----------------------------------------
+// Every save is checked. A failed save is remembered (also across a reload, in
+// localStorage) and shown to staff, and is sent again before fresh server data
+// is loaded at the next login — so work is never silently replaced.
+
+export type SyncProblem = 'auth' | 'server' | 'offline';
+export interface SyncStatus {
+  /** Save ids ("col:sales", "sing:settings"…) that have not reached the server. */
+  pending: string[];
+  problem: SyncProblem | null;
+}
+
+const PENDING_KEY = 'amanat_unsynced';
 const timers: Record<string, ReturnType<typeof setTimeout>> = {};
+const lastBody: Record<string, { path: string; body: unknown }> = {};
+const listeners = new Set<(s: SyncStatus) => void>();
+let status: SyncStatus = { pending: readPending(), problem: null };
+
+function readPending(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(PENDING_KEY) || '[]');
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function setStatus(next: SyncStatus) {
+  status = next;
+  try {
+    if (next.pending.length) localStorage.setItem(PENDING_KEY, JSON.stringify(next.pending));
+    else localStorage.removeItem(PENDING_KEY);
+  } catch {
+    /* ignore */
+  }
+  listeners.forEach((l) => l(status));
+}
+export function getSyncStatus(): SyncStatus {
+  return status;
+}
+export function subscribeSyncStatus(fn: (s: SyncStatus) => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+async function put(id: string, path: string, body: unknown): Promise<boolean> {
+  let problem: SyncProblem | null = null;
+  try {
+    const res = await fetch(url(path), { method: 'PUT', headers: authHeaders(true), body: JSON.stringify(body) });
+    if (!res.ok) problem = res.status === 401 ? 'auth' : 'server';
+  } catch {
+    problem = 'offline';
+  }
+  const pending = status.pending.filter((p) => p !== id);
+  if (problem) {
+    setStatus({ pending: [...pending, id], problem: status.problem === 'auth' ? 'auth' : problem });
+    return false;
+  }
+  setStatus({ pending, problem: pending.length ? status.problem : null });
+  return true;
+}
 
 function debouncedPut(id: string, path: string, body: unknown, delay = 700) {
   if (!API_ENABLED || !getToken()) return;
+  lastBody[id] = { path, body };
   clearTimeout(timers[id]);
   timers[id] = setTimeout(() => {
-    fetch(url(path), {
-      method: 'PUT',
-      headers: authHeaders(true),
-      body: JSON.stringify(body),
-    }).catch(() => {
-      /* offline / server error: keep localStorage as the fallback */
-    });
+    delete timers[id];
+    void put(id, path, body);
   }, delay);
+}
+
+type BodyProvider = (id: string) => { path: string; body: unknown } | null;
+let bodyProvider: BodyProvider | null = null;
+/** The app registers where to read current data, so saves can be re-sent after a reload. */
+export function setSaveBodyProvider(fn: BodyProvider | null) {
+  bodyProvider = fn;
+}
+
+/** Send every failed save again, with the latest data for each. */
+export async function retryPendingSaves(bodyFor: BodyProvider | null = bodyProvider): Promise<boolean> {
+  if (!API_ENABLED || !getToken()) return false;
+  const ids = [...status.pending];
+  if (!ids.length) return true;
+  setStatus({ pending: ids, problem: null });
+  let ok = true;
+  for (const id of ids) {
+    // Prefer the app's current data; it includes anything changed since the failure.
+    const item = bodyFor?.(id) || lastBody[id] || null;
+    if (!item) {
+      ok = false;
+      continue;
+    }
+    clearTimeout(timers[id]);
+    ok = (await put(id, item.path, item.body)) && ok;
+  }
+  return ok;
+}
+
+/** Wait for queued saves to be sent now instead of after the debounce. */
+export async function flushQueuedSaves(): Promise<void> {
+  const ids = Object.keys(timers);
+  await Promise.all(
+    ids.map((id) => {
+      clearTimeout(timers[id]);
+      delete timers[id];
+      const item = lastBody[id];
+      return item ? put(id, item.path, item.body) : Promise.resolve(true);
+    })
+  );
 }
 
 export function pushCollection(key: string, data: unknown[]): void {

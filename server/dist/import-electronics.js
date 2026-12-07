@@ -226,6 +226,14 @@ async function replaceCollection(def, items) {
   try {
     await conn.beginTransaction();
     await conn.query(`DELETE FROM \`${def.table}\``);
+    if (Array.isArray(items)) {
+      const seen = /* @__PURE__ */ new Map();
+      for (const o of items) if (o && o.id != null) seen.set(String(o.id), o);
+      if (seen.size !== items.length) {
+        console.warn(`replaceCollection(${def.key}): dropped ${items.length - seen.size} item(s) without id or with a repeated id`);
+      }
+      items = [...seen.values()];
+    }
     if (Array.isArray(items) && items.length > 0) {
       const cols = ["id", ...def.index.map((i) => i.col), "data"];
       const colList = cols.map((c) => `\`${c}\``).join(", ");

@@ -48,6 +48,7 @@ export const BulkEditProductsModal: React.FC<BulkEditProductsModalProps> = ({
   const [updateCategory, setUpdateCategory] = useState<string>('keep');
   const [updateBusiness, setUpdateBusiness] = useState<string>('keep');
 
+  const [stockOrderNo, setStockOrderNo] = useState('');
   const [updateStockMode, setUpdateStockMode] = useState<'none' | 'set_exact' | 'add_stock' | 'subtract_stock'>('none');
   const [stockValue, setStockValue] = useState<number>(0);
 
@@ -109,6 +110,11 @@ export const BulkEditProductsModal: React.FC<BulkEditProductsModalProps> = ({
 
   const handleApplyBulkEdits = (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (impact.stockChanged > 0 && !stockOrderNo.trim()) {
+      window.alert('Enter the order no. this stock change belongs to.');
+      return;
+    }
 
     if (impact.belowCost > 0) {
       const ok = window.confirm(
@@ -194,7 +200,7 @@ export const BulkEditProductsModal: React.FC<BulkEditProductsModalProps> = ({
       }
 
       return patch;
-    });
+    }, { orderNo: stockOrderNo.trim() || undefined, stockReason: impact.stockChanged > 0 ? `Bulk edit under order ${stockOrderNo.trim()}` : undefined });
 
     onClose();
     onClearSelection();
@@ -453,6 +459,23 @@ export const BulkEditProductsModal: React.FC<BulkEditProductsModalProps> = ({
                     className="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold font-mono text-slate-900"
                     placeholder="Quantity"
                   />
+                )}
+                {updateStockMode !== 'none' && (
+                  <div>
+                    <label htmlFor="bulk-order-no" className="text-[11px] font-bold text-slate-700 block mb-1">
+                      Order no. <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      id="bulk-order-no"
+                      type="text"
+                      required
+                      value={stockOrderNo}
+                      onChange={(e) => setStockOrderNo(e.target.value)}
+                      placeholder="Supplier order / challan no."
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-900"
+                    />
+                    <p className="text-[10px] text-slate-500 mt-1">Every stock change is filed under an order no.</p>
+                  </div>
                 )}
               </div>
 

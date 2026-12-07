@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { getCompatiblePaymentAccounts } from '../../utils/paymentAccounts';
 import { X, RotateCcw, Check, Search, Plus, Trash2 } from 'lucide-react';
 
 interface CustomerReturnModalProps {
@@ -11,7 +12,8 @@ export const CustomerReturnModal: React.FC<CustomerReturnModalProps> = ({
   onClose,
   preSelectedInvoiceId
 }) => {
-  const { sales, products, activeBusiness, addCustomerReturn } = useApp();
+  const { sales, products, activeBusiness, addCustomerReturn, accounts } = useApp();
+  const [refundAccountId, setRefundAccountId] = useState('');
 
   // Only posted invoices can be returned against — a draft never sold anything
   const availableSales = sales.filter(
@@ -146,6 +148,7 @@ export const CustomerReturnModal: React.FC<CustomerReturnModalProps> = ({
       })),
       totalRefundAmount: finalRefundAmount,
       refundMode,
+      accountId: refundMode !== 'customer_credit' ? refundAccountId || undefined : undefined,
       restockItems,
       reason,
       notes: notes.trim() ? notes : undefined
@@ -330,6 +333,34 @@ export const CustomerReturnModal: React.FC<CustomerReturnModalProps> = ({
                 <option value="bank_transfer">Bank Wire Refund</option>
               </select>
             </div>
+
+            {refundMode !== 'customer_credit' && (() => {
+              const opts = selectedSale ? getCompatiblePaymentAccounts(accounts, refundMode, selectedSale.business) : [];
+              const value = opts.some((a) => a.id === refundAccountId) ? refundAccountId : opts[0]?.id || '';
+              return (
+                <div className="col-span-2">
+                  <label htmlFor="ret-account" className="text-slate-600 font-bold block mb-1">Refund paid from *</label>
+                  <select
+                    id="ret-account"
+                    value={value}
+                    onChange={(e) => setRefundAccountId(e.target.value)}
+                    className="w-full border border-slate-300 rounded-xl p-2.5 text-xs font-bold text-slate-800 bg-white"
+                  >
+                    {opts.length === 0 && <option value="">No matching account. Add one in Accounts.</option>}
+                    {opts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.accountName} (balance ৳{a.currentBalance.toLocaleString()})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })()}
+            {refundMode === 'customer_credit' && selectedSale && (
+              <p className="col-span-2 text-[11px] text-slate-500">
+                Store credit is taken off this invoice's unpaid balance (৳{selectedSale.dueAmount.toLocaleString()} due). Any amount above that must be refunded in cash.
+              </p>
+            )}
 
             <div>
               <label className="text-slate-600 font-bold block mb-1">Return Reason *</label>

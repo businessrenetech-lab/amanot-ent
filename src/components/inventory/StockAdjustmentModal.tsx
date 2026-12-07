@@ -40,6 +40,7 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
 
   const [productSearch, setProductSearch] = useState('');
   const [notes, setNotes] = useState('');
+  const [orderNo, setOrderNo] = useState('');
   const [rows, setRows] = useState<AdjRow[]>([
     {
       id: rid(),
@@ -88,6 +89,10 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
       showToast('Add at least one product with a quantity to adjust.');
       return;
     }
+    if (!orderNo.trim()) {
+      showToast('Enter the order no. these stock changes belong to.');
+      return;
+    }
     validRows.forEach((r) => {
       const p = prodById(r.productId);
       if (!p) return;
@@ -101,6 +106,7 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
         adjustmentType: r.adjustmentType,
         quantity: r.quantity,
         reason: r.reason,
+        orderNo: orderNo.trim(),
         notes: notes.trim() ? notes : undefined
       });
     });
@@ -266,6 +272,22 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
             >
               <Plus className="w-3.5 h-3.5" /> Add Product Row
             </button>
+
+            {/* Order no. (required) */}
+            <div className="p-3 rounded-xl border border-[#2E3192]/25 bg-[#F5F6FF]">
+              <label htmlFor="adj-order-no" className="text-slate-800 font-bold block mb-1">
+                Order no. <span className="text-rose-600">*</span>
+              </label>
+              <input
+                id="adj-order-no"
+                type="text"
+                required
+                value={orderNo}
+                onChange={(e) => setOrderNo(e.target.value)}
+                placeholder="Supplier order / challan no. these changes belong to"
+                className="w-full sm:w-80 border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold bg-white"
+              />
+            </div>
 
             {/* Shared notes */}
             <div>

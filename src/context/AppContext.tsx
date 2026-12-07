@@ -2,6 +2,9 @@ import React, { createContext, useContext, useState, useEffect, useRef } from 'r
 import {
   API_ENABLED,
   fetchState,
+  retryPendingSaves,
+  getSyncStatus,
+  setSaveBodyProvider,
   fetchPublicCatalog,
   fetchMe,
   login as apiLogin,
@@ -14,6 +17,10 @@ import {
 } from '../api/sync';
 import { findCustomerByPhone, normalizePhone } from '../utils/phone';
 import { maybePromoteVip } from '../utils/vip';
+import { allocateToOrder, applyAllocations } from '../utils/orderPayments';
+import { nextDocNumber, uniqueId } from '../utils/ids';
+import { buildInstallmentPlan } from '../utils/installmentPlan';
+import { applyReturnToInvoice, refundLeavesAccount } from '../utils/returnMoney';
 import { withFixedEnterpriseContact } from '../constants/business';
 import { HAIER_PRODUCTS, mergeHaierCatalog, needsHaierImport, markHaierImported } from '../utils/haierCatalog';
 import { fillProductImages, needsImageFill, markImagesFilled } from '../utils/productImages';
@@ -161,7 +168,7 @@ interface AppContextType {
   bulkUpdateProducts: (
     ids: string[],
     updates: Partial<Product> | ((product: Product) => Partial<Product>),
-    options?: { stockReason?: string }
+    options?: { stockReason?: string; orderNo?: string }
   ) => void;
   bulkDeleteProducts: (ids: string[]) => void;
 
@@ -667,6 +674,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const hydratedRef = useRef(false);
   const authRef = useRef(false);
 
+  // Current data for each save id, so failed saves can be re-sent after a reload.
+  const liveRef = useRef<Record<string, unknown>>({});
+  const bodyFor = (id: string): { path: string; body: unknown } | null => {
+    const [kind, key] = id.split(':');
+    const body = liveRef.current[key];
+    if (body === undefined) return null;
+    if (kind === 'col') return { path: `/api/collections/${key}`, body };
+    if (kind === 'sing') return { path: `/api/singletons/${key}`, body };
+    if (kind === 'ml') return { path: `/api/master-lists/${key}`, body };
+    return null;
+  };
+  setSaveBodyProvider(bodyFor);
+  /** Before loading server data, send anything that never reached the server. */
+  const sendUnsavedWork = async () => {
+    if (getSyncStatus().pending.length) {
+      const ok = await retryPendingSaves(bodyFor);
+      if (!ok) showToast('Some changes could not be saved to the server yet. They are kept on this device.');
+      return ok;
+    }
+    return true;
+  };
+
   const applyMasterLists = (ml: any) => {
     if (!ml) return;
     if (ml.brands) setBrands(ml.brands);
@@ -678,8 +707,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const applyPublicCatalog = (cat: any) => {
     if (!cat) return;
-    if (cat.products) setProducts(cat.products);
-    if (cat.settings) setSettings(withFixedEnterpriseContact(cat.settings));
+    // The public catalog leaves out private fields (cost price, supplier, SMS
+    // keys…). Merge it over what this device already holds instead of replacing,
+    // so an admin's cached data never loses them — and skip lists with unsaved work.
+    const pending = getSyncStatus().pending;
+    if (cat.products && !pending.includes('col:products')) {
+      setProducts((prev) => {
+        const byId = new Map<string, Product>(prev.map((p) => [p.id, p] as [string, Product]));
+        return (cat.products as Product[]).map((p) => ({ ...byId.get(p.id), ...p }) as Product);
+      });
+    }
+    if (cat.settings && !pending.includes('sing:settings')) {
+      setSettings((prev) => withFixedEnterpriseContact({ ...prev, ...cat.settings }));
+    }
     applyMasterLists(cat.masterLists);
   };
 
@@ -745,6 +785,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if ((me as any).assignedBusiness && (me as any).assignedBusiness !== 'all') {
             setActiveBusiness((me as any).assignedBusiness);
           }
+          await sendUnsavedWork();
           const state = await fetchState();
           if (!cancelled) applyFullState(state);
           return;
@@ -776,6 +817,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (user.assignedBusiness && user.assignedBusiness !== 'all') {
         setActiveBusiness(user.assignedBusiness);
       }
+      await sendUnsavedWork();
       const state = await fetchState();
       applyFullState(state);
       showToast(`Welcome, ${user.name}`);
@@ -797,6 +839,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Debounced push-back to the API (authenticated sessions only).
+  liveRef.current = {
+    staffUsers, products, customers, suppliers, sales, installmentPlans, quotations, supplierRequisitions,
+    purchaseOrders, expenses, smsLogs, stockAdjustments, damageLogs, supplierReturns, customerReturns,
+    accounts, accountTransfers, supplierPayments, ledgerEntries,
+    settings, auditConfig, brands, categories, expenseCategories, crmGroups, crmLeadSources
+  };
   useEffect(() => { if (hydratedRef.current && authRef.current) pushCollection('staffUsers', staffUsers); }, [staffUsers]);
   useEffect(() => { if (hydratedRef.current && authRef.current) pushCollection('products', products); }, [products]);
   useEffect(() => { if (hydratedRef.current && authRef.current) pushCollection('customers', customers); }, [customers]);
@@ -951,7 +999,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addStockAdjustment = (adj: Omit<StockAdjustment, 'id' | 'createdAt' | 'performedBy'>) => {
     const newAdj: StockAdjustment = {
       ...adj,
-      id: `ADJ-${Date.now().toString().slice(-5)}`,
+      id: uniqueId('ADJ'),
       performedBy: currentUser.name,
       createdAt: new Date().toISOString()
     };
@@ -976,7 +1024,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addDamageLog = (dmg: Omit<DamageLog, 'id' | 'createdAt' | 'reportedBy'>) => {
     const newDamage: DamageLog = {
       ...dmg,
-      id: `DMG-${Date.now().toString().slice(-5)}`,
+      id: uniqueId('DMG'),
       reportedBy: currentUser.name,
       createdAt: new Date().toISOString()
     };
@@ -999,7 +1047,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addSupplierReturn = (ret: Omit<SupplierReturn, 'id' | 'createdAt' | 'createdBy'>) => {
     const newReturn: SupplierReturn = {
       ...ret,
-      id: `RET-SUP-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`,
+      id: nextDocNumber('RET-SUP', supplierReturns.map((r) => r.id)),
       createdBy: currentUser.name,
       createdAt: new Date().toISOString()
     };
@@ -1027,6 +1075,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
 
+    // Money the supplier pays back goes into the chosen account.
+    if (ret.refundMode !== 'supplier_credit' && ret.totalRefundAmount > 0) {
+      const acc = resolvePaymentAccount(accounts, ret.refundMode, ret.business, ret.accountId);
+      if (acc) {
+        newReturn.accountId = acc.id;
+        newReturn.accountName = acc.accountName;
+        setAccounts((prev) => prev.map((a) => (a.id === acc.id ? { ...a, currentBalance: a.currentBalance + ret.totalRefundAmount } : a)));
+      }
+    }
+
     setSupplierReturns((prev) => [newReturn, ...prev]);
     showToast(`Supplier return ${newReturn.id} processed for ৳${ret.totalRefundAmount.toLocaleString()}.`);
   };
@@ -1035,7 +1093,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addCustomerReturn = (ret: Omit<CustomerReturn, 'id' | 'createdAt' | 'createdBy'>) => {
     const newReturn: CustomerReturn = {
       ...ret,
-      id: `RET-CUST-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`,
+      id: nextDocNumber('RET-CUST', customerReturns.map((r) => r.id)),
       createdBy: currentUser.name,
       createdAt: new Date().toISOString()
     };
@@ -1054,7 +1112,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else if (item.condition === 'damaged') {
         // Automatically add to damage logs
         const damageEntry: DamageLog = {
-          id: `DMG-${Date.now().toString().slice(-5)}`,
+          id: uniqueId('DMG'),
           business: ret.business,
           productId: item.productId,
           productName: item.productName,
@@ -1074,43 +1132,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     });
 
-    setCustomerReturns((prev) => [newReturn, ...prev]);
+    // Record the return on its invoice; store credit settles that invoice's due.
+    const inv = sales.find((s) => s.id === ret.invoiceId);
+    const applied = inv ? applyReturnToInvoice(inv, ret.totalRefundAmount, ret.refundMode) : null;
+    if (applied) setSales((prev) => prev.map((s) => (s.id === ret.invoiceId ? applied.invoice : s)));
+    const appliedToDue = applied ? applied.appliedToDue : ret.refundMode === 'customer_credit' ? ret.totalRefundAmount : 0;
 
-    // Update matching sale invoice returnedAmount
-    setSales((prevSales) =>
-      prevSales.map((s) => {
-        if (s.id === ret.invoiceId) {
-          const currentReturned = s.returnedAmount || 0;
-          return {
-            ...s,
-            returnedAmount: currentReturned + ret.totalRefundAmount
-          };
-        }
-        return s;
-      })
-    );
+    // A money refund leaves the till / bank / wallet it was paid from.
+    if (refundLeavesAccount(ret.refundMode) && ret.totalRefundAmount > 0) {
+      const acc = resolvePaymentAccount(accounts, ret.refundMode, ret.business, ret.accountId);
+      if (acc) {
+        newReturn.accountId = acc.id;
+        newReturn.accountName = acc.accountName;
+        setAccounts((prev) => prev.map((a) => (a.id === acc.id ? { ...a, currentBalance: a.currentBalance - ret.totalRefundAmount } : a)));
+      }
+    }
 
-    // Update customer total purchases and credit due
+    // Update customer total purchases and due
     if (ret.customerId) {
       setCustomers((prevCusts) =>
-        prevCusts.map((c) => {
-          if (c.id === ret.customerId) {
-            const updatedPurchases = Math.max(0, c.totalPurchases - ret.totalRefundAmount);
-            let updatedDue = c.currentDue;
-            if (ret.refundMode === 'customer_credit') {
-              updatedDue = Math.max(0, c.currentDue - ret.totalRefundAmount);
-            }
-            return {
-              ...c,
-              totalPurchases: updatedPurchases,
-              currentDue: updatedDue
-            };
-          }
-          return c;
-        })
+        prevCusts.map((c) =>
+          c.id === ret.customerId
+            ? {
+                ...c,
+                totalPurchases: Math.max(0, c.totalPurchases - ret.totalRefundAmount),
+                currentDue: Math.max(0, c.currentDue - appliedToDue)
+              }
+            : c
+        )
       );
     }
 
+    setCustomerReturns((prev) => [newReturn, ...prev]);
     showToast(`Customer return processed for Invoice ${ret.invoiceId} (Refund: ৳${ret.totalRefundAmount.toLocaleString()}).`);
   };
 
@@ -1135,7 +1188,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addProduct = (prodData: Omit<Product, 'id'>) => {
     const newProd: Product = {
       ...prodData,
-      id: `prod_${Date.now()}`
+      id: uniqueId('prod')
     };
     if (newProd.brand) addBrand(newProd.brand);
     if (newProd.category) addCategory(newProd.category);
@@ -1156,7 +1209,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const bulkUpdateProducts = (
     ids: string[],
     updates: Partial<Product> | ((product: Product) => Partial<Product>),
-    options?: { stockReason?: string }
+    options?: { stockReason?: string; orderNo?: string }
   ) => {
     if (!ids || ids.length === 0) return;
 
@@ -1186,6 +1239,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             adjustmentType: delta > 0 ? 'increase' : 'decrease',
             quantity: Math.abs(delta),
             reason: options?.stockReason?.trim() || 'Bulk Edit Stock Update',
+            orderNo: options?.orderNo?.trim() || undefined,
             notes: `Bulk edit: ${p.stockQty} → ${patch.stockQty} (${ids.length} products in batch)`,
             performedBy: currentUser.name,
             createdAt: new Date().toISOString()
@@ -1246,7 +1300,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const newCust: Customer = {
       ...custData,
-      id: `cust_${Date.now()}`,
+      id: uniqueId('cust'),
       totalPurchases: 0,
       currentDue: 0,
       createdAt: new Date().toISOString().split('T')[0]
@@ -1278,7 +1332,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addedList.some((c) => normalizePhone(c.phone) === normalized);
       if (!exists) {
         addedList.push({
-          id: `cust_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          id: uniqueId('cust'),
           name: nc.name || 'Valued Customer',
           phone: nc.phone,
           address: nc.address || 'Dhaka',
@@ -1302,7 +1356,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const sendSMS = (phone: string, name: string, message: string, type: SMSLog['type'], business: BusinessType) => {
     const newLog: SMSLog = {
-      id: `sms_${Date.now()}`,
+      id: uniqueId('sms'),
       recipientPhone: phone,
       recipientName: name,
       message,
@@ -1434,48 +1488,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? accounts.find((a) => a.id === primarySplit?.accountId)
       : resolvePaymentAccount(accounts, saleData.paymentMode, saleData.business, saleData.accountId);
     const invoiceNum = saleData.isDraft
-      ? `DRAFT-2026-${Math.floor(1000 + Math.random() * 9000)}`
-      : `INV-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+      ? nextDocNumber('DRAFT', sales.map((s) => s.id))
+      : nextDocNumber('INV', sales.map((s) => s.id));
     const onlineReceiptUrl = `/receipt/${invoiceNum}`;
 
     let installmentPlanId: string | undefined = undefined;
 
     // 3. Create Installment plan if chosen and NOT draft
     if (!saleData.isDraft && saleData.isInstallment && saleData.installmentMonths && dueAmount > 0) {
-      const totalInst = saleData.installmentMonths;
-      const emi = Math.ceil(dueAmount / totalInst);
-      const instId = `inst_plan_${Date.now()}`;
-      installmentPlanId = instId;
-
-      const schedule = Array.from({ length: totalInst }).map((_, idx) => {
-        const d = new Date();
-        d.setMonth(d.getMonth() + (idx + 1));
-        return {
-          installmentNo: idx + 1,
-          dueDate: d.toISOString().split('T')[0],
-          amount: idx === totalInst - 1 ? dueAmount - emi * (totalInst - 1) : emi,
-          status: 'due' as const
-        };
-      });
-
-      const newPlan: InstallmentPlan = {
-        id: instId,
+      const newPlan = buildInstallmentPlan({
+        planId: uniqueId('inst_plan'),
         invoiceId: invoiceNum,
         business: saleData.business,
         customerId: cust.id,
         customerName: invoiceCustomerName,
         customerPhone: invoiceCustomerPhone,
-        totalAmount: grandTotal,
+        grandTotal,
         downPayment: saleData.paidAmount,
-        financedAmount: dueAmount,
-        totalInstallments: totalInst,
-        monthlyEmi: emi,
-        paidInstallments: 0,
-        status: 'active',
-        schedule,
-        createdAt: new Date().toISOString().split('T')[0]
-      };
-
+        dueAmount,
+        months: saleData.installmentMonths
+      });
+      installmentPlanId = newPlan.id;
       setInstallmentPlans((prev) => [newPlan, ...prev]);
     }
 
@@ -1548,7 +1581,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const dateStr = newInvoice.createdAt;
         const entries: LedgerEntry[] = [
           {
-            id: `led_${Date.now()}_inv`,
+            id: uniqueId('led_inv'),
             customerId: cust!.id,
             customerName: cust!.name,
             business: saleData.business,
@@ -1565,7 +1598,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ];
         if (saleData.paidAmount > 0) {
           entries.push({
-            id: `led_${Date.now()}_pay`,
+            id: uniqueId('led_pay'),
             customerId: cust!.id,
             customerName: cust!.name,
             business: saleData.business,
@@ -1724,8 +1757,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           saleData.accountId || existing.accountId
         );
 
+    // Completing a saved draft turns it into a real invoice: it gets a proper
+    // INV number (not DRAFT-…), today's date, and its EMI plan when sold on installments.
+    const posting = !!existing.isDraft && !saleData.isDraft;
+    const finalId = posting ? nextDocNumber('INV', sales.map((s) => s.id)) : invoiceId;
+    let installmentPlanId = existing.installmentPlanId;
+    if (!saleData.isDraft && saleData.isInstallment && !installmentPlanId && saleData.installmentMonths && dueAmount > 0) {
+      const plan = buildInstallmentPlan({
+        planId: uniqueId('inst_plan'),
+        invoiceId: finalId,
+        business: saleData.business,
+        customerId: existing.customerId,
+        customerName: saleData.customerName,
+        customerPhone: saleData.customerPhone,
+        grandTotal,
+        downPayment: saleData.paidAmount,
+        dueAmount,
+        months: saleData.installmentMonths
+      });
+      installmentPlanId = plan.id;
+      setInstallmentPlans((prev) => [plan, ...prev]);
+    }
+
     const updatedInvoice: SaleInvoice = {
       ...existing,
+      id: finalId,
+      onlineReceiptUrl: posting ? `/receipt/${finalId}` : existing.onlineReceiptUrl,
+      createdAt: posting ? new Date().toISOString().split('T')[0] : existing.createdAt,
+      installmentPlanId,
       business: saleData.business,
       customerName: saleData.customerName,
       customerPhone: saleData.customerPhone,
@@ -1788,14 +1847,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const dateStr = updatedInvoice.createdAt;
       const fresh: LedgerEntry[] = [
         {
-          id: `led_${Date.now()}_inv`,
+          id: uniqueId('led_inv'),
           customerId: existing.customerId,
           customerName: updatedInvoice.customerName,
           business: updatedInvoice.business,
           date: dateStr,
           type: 'invoice',
-          referenceNo: invoiceId,
-          invoiceId,
+          referenceNo: finalId,
+          invoiceId: finalId,
           description: `Wholesale sale invoice (${updatedInvoice.items.length} item${updatedInvoice.items.length === 1 ? '' : 's'})`,
           debit: grandTotal,
           credit: 0,
@@ -1805,15 +1864,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ];
       if (saleData.paidAmount > 0) {
         fresh.push({
-          id: `led_${Date.now()}_pay`,
+          id: uniqueId('led_pay'),
           customerId: existing.customerId,
           customerName: updatedInvoice.customerName,
           business: updatedInvoice.business,
           date: dateStr,
           type: 'payment',
-          referenceNo: `RCPT-${invoiceId}`,
-          invoiceId,
-          description: `Payment received with invoice ${invoiceId}`,
+          referenceNo: `RCPT-${finalId}`,
+          invoiceId: finalId,
+          description: `Payment received with invoice ${finalId}`,
           debit: 0,
           credit: saleData.paidAmount,
           paymentMode: saleData.paymentMode,
@@ -1823,11 +1882,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           createdAt: nowIso
         });
       }
-      setLedgerEntries((prev) => [...fresh, ...prev.filter((e) => e.invoiceId !== invoiceId)]);
+      setLedgerEntries((prev) => [...fresh, ...prev.filter((e) => e.invoiceId !== invoiceId && e.invoiceId !== finalId)]);
     }
 
     if (!saleData.isDraft) {
-      showToast(`Sale Invoice ${invoiceId} updated successfully.`);
+      showToast(posting ? `Draft completed as invoice ${finalId}.` : `Sale Invoice ${finalId} updated successfully.`);
       setActiveReceiptInvoice(updatedInvoice);
     } else {
       showToast(`Draft Invoice ${invoiceId} saved.`);
@@ -2087,7 +2146,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     vDate.setDate(vDate.getDate() + 15);
 
     const newQuote: Quotation = {
-      id: `QTE-2026-${Math.floor(200 + Math.random() * 800)}`,
+      // Website visitors can't see existing quotes, so their leads get an id
+      // that can't clash with anyone else's; staff quotes stay sequential.
+      id: authRef.current ? nextDocNumber('QTE', quotations.map((q) => q.id)) : `WEB-${new Date().getFullYear()}-${uniqueId('q').slice(2).toUpperCase()}`,
       business: quoteData.business,
       customerName: quoteData.customerName,
       customerPhone: quoteData.customerPhone,
@@ -2175,7 +2236,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addSupplier = (supData: Omit<Supplier, 'id' | 'balance'>) => {
     const newSup: Supplier = {
       ...supData,
-      id: `supp_${Date.now()}`,
+      id: uniqueId('supp'),
       balance: 0
     };
     setSuppliers((prev) => [...prev, newSup]);
@@ -2188,7 +2249,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const supp = suppliers.find((s) => s.id === reqData.supplierId);
     const newReq: SupplierRequisition = {
       ...reqData,
-      id: `REQ-2026-${Math.floor(100 + Math.random() * 900)}`,
+      id: nextDocNumber('REQ', supplierRequisitions.map((r) => r.id)),
       supplierName: supp ? supp.companyName : reqData.supplierName || 'General Supplier',
       createdByStaffName: currentUser.name,
       createdAt: new Date().toISOString().split('T')[0]
@@ -2264,7 +2325,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const due = Math.max(0, totalCost - poData.paidAmount);
 
     const newPO: PurchaseOrder = {
-      id: `PO-2026-${Math.floor(100 + Math.random() * 900)}`,
+      id: nextDocNumber('PO', purchaseOrders.map((p) => p.id)),
       business: poData.business,
       supplierId: poData.supplierId,
       supplierName: supp ? supp.companyName : 'Supplier',
@@ -2335,7 +2396,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
       } else {
         // New product: create product entry in inventory
-        const newProdId = `prod_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+        const newProdId = uniqueId('prod');
         targetProdId = newProdId;
         const genSku =
           item.sku ||
@@ -2379,7 +2440,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     const due = Math.max(0, grandTotalCost - data.paidAmount);
-    const newPOId = `PO-2026-${Math.floor(100 + Math.random() * 900)}`;
+    const newPOId = nextDocNumber('PO', purchaseOrders.map((p) => p.id));
 
     // Pay from this business's own account, falling back to a shared/combined one
     const acc = resolveBusinessAccount(accounts, data.business, data.accountId);
@@ -2421,11 +2482,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Auto-record Supplier Payment if paidAmount > 0
     if (data.paidAmount > 0) {
       const newPayment: SupplierPayment = {
-        id: `SPAY-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+        id: nextDocNumber('SPAY', supplierPayments.map((p) => p.id)),
         supplierId: data.supplierId,
         supplierName: supp ? supp.companyName : 'Supplier',
         business: data.business,
         purchaseOrderId: newPOId,
+        orderNo,
+        allocations: [{ purchaseOrderId: newPOId, amount: data.paidAmount }],
         amount: data.paidAmount,
         paymentDate: new Date().toISOString().split('T')[0],
         paymentMethod: data.paymentMethod || 'cash',
@@ -2506,7 +2569,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addExpense = (expData: Omit<Expense, 'id' | 'recordedBy'>) => {
     const newExp: Expense = {
       ...expData,
-      id: `exp_${Date.now()}`,
+      id: uniqueId('exp'),
       recordedBy: currentUser.name
     };
 
@@ -2570,7 +2633,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const openBal = accData.openingBalance || 0;
     const newAccount: Account = {
       ...accData,
-      id: `acc_${Date.now()}`,
+      id: uniqueId('acc'),
       openingBalance: openBal,
       currentBalance: openBal,
       createdAt: new Date().toISOString().split('T')[0]
@@ -2603,7 +2666,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const newTransfer: AccountTransfer = {
       ...trData,
-      id: `tr_${Date.now()}`,
+      id: uniqueId('tr'),
       fromAccountName: fromAcc.accountName,
       toAccountName: toAcc.accountName,
       createdBy: currentUser.name,
@@ -2685,7 +2748,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const newPayment: SupplierPayment = {
       ...payData,
-      id: `sp_${Date.now()}`,
+      id: nextDocNumber('SPAY', supplierPayments.map((p) => p.id)),
       supplierName: supp.companyName || supp.name,
       accountName: acc.accountName,
       recordedBy: currentUser.name,
@@ -2700,18 +2763,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((s) => (s.id === payData.supplierId ? { ...s, balance: Math.max(0, s.balance - payData.amount) } : s))
     );
 
-    if (payData.purchaseOrderId) {
-      setPurchaseOrders((prev) =>
-        prev.map((po) => {
-          if (po.id === payData.purchaseOrderId) {
-            const newPaid = po.paidAmount + payData.amount;
-            const newStatus = newPaid >= po.totalCost ? 'paid' : newPaid > 0 ? 'partial' : 'due';
-            return { ...po, paidAmount: newPaid, paymentStatus: newStatus };
-          }
-          return po;
-        })
-      );
+    // Settle the order: one delivery, or every delivery under an order no. (oldest first).
+    const allocations = payData.purchaseOrderId
+      ? [{ purchaseOrderId: payData.purchaseOrderId, amount: payData.amount }]
+      : payData.orderNo
+      ? allocateToOrder(purchaseOrders, payData.supplierId, payData.orderNo, payData.amount)
+      : [];
+    if (!newPayment.orderNo && payData.purchaseOrderId) {
+      newPayment.orderNo = purchaseOrders.find((po) => po.id === payData.purchaseOrderId)?.orderNo;
     }
+    newPayment.allocations = allocations;
+    if (allocations.length) setPurchaseOrders((prev) => applyAllocations(prev, allocations, 1));
 
     setSupplierPayments((prev) => [newPayment, ...prev]);
     showToast(`Recorded payment of ৳${payData.amount.toLocaleString()} to ${supp.companyName || supp.name}.`);
@@ -2733,6 +2795,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
 
+    // Re-split across the order when the amount or the order changes.
+    const oldAlloc = existing.allocations || (existing.purchaseOrderId ? [{ purchaseOrderId: existing.purchaseOrderId, amount: existing.amount }] : []);
+    if (diffAmount !== 0 || (merged.orderNo || '') !== (existing.orderNo || '') || merged.supplierId !== existing.supplierId) {
+      const reversed = applyAllocations(purchaseOrders, oldAlloc, -1);
+      const newAlloc = merged.purchaseOrderId && !updatedFields.orderNo
+        ? [{ purchaseOrderId: merged.purchaseOrderId, amount: merged.amount }]
+        : merged.orderNo
+        ? allocateToOrder(reversed, merged.supplierId, merged.orderNo, merged.amount)
+        : [];
+      if (updatedFields.orderNo !== undefined) merged.purchaseOrderId = undefined;
+      merged.allocations = newAlloc;
+      setPurchaseOrders(applyAllocations(reversed, newAlloc, 1));
+    }
+
     setSupplierPayments((prev) => prev.map((p) => (p.id === id ? merged : p)));
     showToast('Supplier payment record updated.');
   };
@@ -2747,6 +2823,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSuppliers((prev) =>
       prev.map((s) => (s.id === existing.supplierId ? { ...s, balance: s.balance + existing.amount } : s))
     );
+    const oldAlloc = existing.allocations || (existing.purchaseOrderId ? [{ purchaseOrderId: existing.purchaseOrderId, amount: existing.amount }] : []);
+    if (oldAlloc.length) setPurchaseOrders((prev) => applyAllocations(prev, oldAlloc, -1));
 
     setSupplierPayments((prev) => prev.filter((p) => p.id !== id));
     showToast('Supplier payment record deleted and balances restored.');
@@ -2758,7 +2836,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addLedgerEntry = (entry: Omit<LedgerEntry, 'id' | 'createdAt' | 'createdBy'>) => {
     const newEntry: LedgerEntry = {
       ...entry,
-      id: `led_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      id: uniqueId('led'),
       createdBy: currentUser.name,
       createdAt: new Date().toISOString()
     };
@@ -2806,7 +2884,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const ref = payload.referenceNo || `RCPT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     const entry: LedgerEntry = {
-      id: `led_${Date.now()}_pay`,
+      id: uniqueId('led_pay'),
       customerId: cust.id,
       customerName: cust.name,
       business,

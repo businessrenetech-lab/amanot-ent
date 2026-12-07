@@ -31,6 +31,59 @@ function getPool() {
   return pool;
 }
 
+// server/src/publicView.ts
+var PRODUCT_FIELDS = [
+  "id",
+  "sku",
+  "name",
+  "business",
+  "brand",
+  "category",
+  "retailPrice",
+  "unit",
+  "warranty",
+  "image",
+  "images",
+  "tags",
+  "description",
+  "storefrontDescription",
+  "isFeaturedOnWebsite",
+  "model",
+  "typeSeries",
+  "acType",
+  "capacity",
+  "size",
+  "installationCharge",
+  "extraPipingFeePerFt"
+];
+var SETTINGS_FIELDS = [
+  "showPricesOnWebsite",
+  "allowOnlineQuoteRequest",
+  "currencySymbol",
+  "amanotElectronicsPhone",
+  "amanotElectronicsAddress",
+  "amanotEnterprisePhone",
+  "amanotEnterpriseAddress",
+  "brandLogos"
+];
+var pick = (o, keys) => {
+  const out = {};
+  if (!o || typeof o !== "object") return out;
+  for (const k of keys) if (o[k] !== void 0) out[k] = o[k];
+  return out;
+};
+function publicSettings(settings) {
+  return settings ? pick(settings, SETTINGS_FIELDS) : settings;
+}
+function publicProducts(products, settings) {
+  const showPrices = settings?.showPricesOnWebsite !== false;
+  return (products || []).map((p) => {
+    const out = pick(p, PRODUCT_FIELDS);
+    if (!showPrices) delete out.retailPrice;
+    return out;
+  });
+}
+
 // server/src/collections.ts
 var num = (v) => v === void 0 || v === null || typeof v === "number" && Number.isNaN(v) ? null : v;
 var str = (v) => v === void 0 || v === null ? null : String(v);
@@ -251,6 +304,14 @@ async function replaceCollection(def, items) {
   try {
     await conn.beginTransaction();
     await conn.query(`DELETE FROM \`${def.table}\``);
+    if (Array.isArray(items)) {
+      const seen = /* @__PURE__ */ new Map();
+      for (const o of items) if (o && o.id != null) seen.set(String(o.id), o);
+      if (seen.size !== items.length) {
+        console.warn(`replaceCollection(${def.key}): dropped ${items.length - seen.size} item(s) without id or with a repeated id`);
+      }
+      items = [...seen.values()];
+    }
     if (Array.isArray(items) && items.length > 0) {
       const cols = ["id", ...def.index.map((i) => i.col), "data"];
       const colList = cols.map((c) => `\`${c}\``).join(", ");
@@ -411,7 +472,7 @@ app.get(
       getSingleton("brands"),
       getSingleton("categories")
     ]);
-    res.json({ products, settings, masterLists: { brands, categories } });
+    res.json({ products: publicProducts(products, settings), settings: publicSettings(settings), masterLists: { brands, categories } });
   })
 );
 app.post(
@@ -421,7 +482,9 @@ app.post(
     if (!q || typeof q !== "object" || !q.id) {
       return res.status(400).json({ error: "invalid_quotation" });
     }
-    await upsertItem(COLLECTION_BY_KEY["quotations"], q);
+    const def = COLLECTION_BY_KEY["quotations"];
+    if (await getItemById(def, String(q.id))) return res.status(409).json({ error: "exists" });
+    await upsertItem(def, { ...q, id: String(q.id), source: "website_inquiry" });
     res.json({ ok: true, id: q.id });
   })
 );
