@@ -209,3 +209,21 @@ The SMS credentials are never sent. `POST /api/public/quote` only creates new le
 The client checks every `PUT`. Failed saves are kept in `localStorage.amanat_unsynced`, shown in a
 banner, retried on reconnect, and re-sent before `/api/state` is loaded at the next login.
 `replaceCollection` drops repeated ids instead of failing the whole save.
+
+## Record-level sync (replaces whole-list saves)
+
+| Method | Path | Body / Response |
+|---|---|---|
+| POST | `/api/collections/:key/changes` | `{ upserts: [{ id, doc, isNew?, set?, add? }], deletes: [id], deviceId }` → `{ rows, deleted, renamed, rejected }` |
+| GET | `/api/changes?since=<ms>` | `{ cursor, changed: { key: rows[] }, deleted: { key: ids[] } }` |
+| PUT | `/api/collections/:key` | **410** — whole-list replacement is switched off |
+
+- Devices send only changed records. Running totals (`stockQty`, `currentDue`, `totalPurchases`,
+  `currentBalance`, `balance`, `paidAmount`) travel as deltas in `add`, so concurrent sales all count
+  (`src/shared/recordSync.ts`, shared by browser and server).
+- A new record whose id another device already used is stored as `<id>-B`, `-C`… and reported in `renamed`.
+- `GET /api/state` includes `_cursor`; clients poll `/api/changes` every 20 s and on window focus.
+- Deletions are kept in `record_tombstones` (created automatically) so other devices learn about them.
+- Every write is checked on the server (`server/src/authz.ts`): role, permissions and assigned
+  business. Staff cannot edit staff roles/own access or become super admin; POS staff may only move
+  stock / balances as a side effect of a sale; settings writes by staff are limited to automatic flags.

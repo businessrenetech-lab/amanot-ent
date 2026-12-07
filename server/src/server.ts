@@ -10,7 +10,9 @@
 //   Authenticated (Bearer token):
 //     GET  /api/auth/me                    -> current StaffUser
 //     GET  /api/state                      -> full app state (all collections)
-//     PUT  /api/collections/:key           -> replace a collection (body: array)
+//     POST /api/collections/:key/changes   -> record changes { upserts, deletes, deviceId }
+//     GET  /api/changes?since=ms           -> records changed / deleted since a cursor
+//     PUT  /api/collections/:key           -> 410 (whole-list replace is switched off)
 //     PUT  /api/singletons/:key            -> upsert settings | auditConfig
 //     PUT  /api/master-lists/:key          -> upsert a master list (body: array)
 //     POST /api/attachments                -> store a file { name, mime, dataBase64 } -> { id }
@@ -26,6 +28,8 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { getPool } from './db';
 import { publicProducts, publicSettings } from './publicView';
+import { applyBatch, changesSince, serverNowMs } from './changes';
+import { STAFF_SETTINGS_FIELDS, type Requester } from './authz';
 import {
   getAllState,
   replaceCollection,
@@ -161,8 +165,49 @@ app.get(
   '/api/state',
   requireAuth,
   wrap(async (_req, res) => {
+    // Cursor first, so nothing written while the state is read is missed by the next /api/changes.
+    const cursor = await serverNowMs();
     const state = await getAllState();
-    res.json(state);
+    res.json({ ...state, _cursor: cursor });
+  }),
+);
+
+/** The signed-in user's current profile (role + permissions), checked on every write. */
+async function requester(req: AuthedRequest): Promise<Requester | null> {
+  const p = await getStaffProfile(req.auth!.sub);
+  if (!p) return null;
+  return {
+    id: String(p.id),
+    role: p.role === 'super_admin' ? 'super_admin' : 'staff',
+    assignedBusiness: p.assignedBusiness || 'all',
+    permissions: p.permissions || {},
+  };
+}
+
+// Record-level changes: only what this device changed, checked per record.
+app.post(
+  '/api/collections/:key/changes',
+  requireAuth,
+  wrap(async (req: AuthedRequest, res) => {
+    const def = COLLECTION_BY_KEY[req.params.key];
+    if (!def) return res.status(404).json({ error: 'unknown_collection', key: req.params.key });
+    const user = await requester(req);
+    if (!user) return res.status(401).json({ error: 'unauthorized' });
+    const body = req.body || {};
+    if (!Array.isArray(body.upserts) || !Array.isArray(body.deletes)) return res.status(400).json({ error: 'expected_batch' });
+    const result = await applyBatch(def, { upserts: body.upserts, deletes: body.deletes }, user, String(body.deviceId || 'unknown'));
+    res.json({ ok: true, key: def.key, ...result });
+  }),
+);
+
+// What changed since a cursor, so every device sees the others' work.
+app.get(
+  '/api/changes',
+  requireAuth,
+  wrap(async (req, res) => {
+    const since = Number(req.query.since);
+    if (!Number.isFinite(since) || since <= 0) return res.status(400).json({ error: 'bad_since' });
+    res.json(await changesSince(since));
   }),
 );
 
@@ -211,17 +256,11 @@ app.post(
   }),
 );
 
-app.put(
-  '/api/collections/:key',
-  requireAuth,
-  wrap(async (req, res) => {
-    const def = COLLECTION_BY_KEY[req.params.key];
-    if (!def) return res.status(404).json({ error: 'unknown_collection', key: req.params.key });
-    if (!Array.isArray(req.body)) return res.status(400).json({ error: 'expected_array' });
-    await replaceCollection(def, req.body);
-    res.json({ ok: true, key: def.key, count: req.body.length });
-  }),
-);
+// Whole-list replacement let one device wipe another's new records. It is
+// switched off; devices send record changes to /api/collections/:key/changes.
+app.put('/api/collections/:key', requireAuth, (_req: Request, res: Response) => {
+  res.status(410).json({ error: 'replaced_by_record_changes', hint: 'Reload the page to get the current version.' });
+});
 
 app.put(
   '/api/singletons/:key',
@@ -229,6 +268,21 @@ app.put(
   wrap(async (req, res) => {
     if (!(SINGLETON_KEYS as readonly string[]).includes(req.params.key))
       return res.status(404).json({ error: 'unknown_singleton', key: req.params.key });
+    const user = await requester(req as AuthedRequest);
+    if (!user) return res.status(401).json({ error: 'unauthorized' });
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'expected_object' });
+    if (user.role !== 'super_admin') {
+      if (req.params.key === 'auditConfig') {
+        if (!user.permissions.canManageAuditConfig) return res.status(403).json({ error: 'no_permission' });
+      } else {
+        // Staff may only save automatic bookkeeping flags; everything else stays as stored.
+        const current = (await getSingleton('settings')) || {};
+        const next = { ...current };
+        for (const f of STAFF_SETTINGS_FIELDS) if (f in req.body) next[f] = req.body[f];
+        await setSingleton('settings', next);
+        return res.json({ ok: true, key: 'settings', limited: true });
+      }
+    }
     await setSingleton(req.params.key, req.body);
     res.json({ ok: true, key: req.params.key });
   }),

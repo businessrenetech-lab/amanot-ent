@@ -5,6 +5,12 @@ import {
   retryPendingSaves,
   getSyncStatus,
   setSaveBodyProvider,
+  registerCollectionStore,
+  primeBase,
+  setChangeCursor,
+  primeSaved,
+  startChangePolling,
+  stopChangePolling,
   fetchPublicCatalog,
   fetchMe,
   login as apiLogin,
@@ -723,43 +729,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     applyMasterLists(cat.masterLists);
   };
 
+  // Setters for every synced list, so the sync layer can bring in other devices' changes.
+  const listSetters: Record<string, (list: any[]) => void> = {
+    staffUsers: setStaffUsers, products: setProducts, customers: setCustomers, suppliers: setSuppliers, sales: setSales,
+    installmentPlans: setInstallmentPlans, quotations: setQuotations, supplierRequisitions: setSupplierRequisitions,
+    purchaseOrders: setPurchaseOrders, expenses: setExpenses, smsLogs: setSmsLogs, stockAdjustments: setStockAdjustments,
+    damageLogs: setDamageLogs, supplierReturns: setSupplierReturns, customerReturns: setCustomerReturns, accounts: setAccounts,
+    accountTransfers: setAccountTransfers, supplierPayments: setSupplierPayments, ledgerEntries: setLedgerEntries
+  };
+  registerCollectionStore({
+    get: (key) => liveRef.current[key] as any[] | undefined,
+    set: (key, list) => {
+      liveRef.current = { ...liveRef.current, [key]: list };
+      listSetters[key]?.(list);
+    },
+    onRejected: () => showToast('Some changes were refused by the server: your login does not have permission for them.')
+  });
+
   const applyFullState = (state: any) => {
     if (!state) return;
     // One-time merge of the bundled Haier catalogue into Amanat Enterprise.
     const importHaier = needsHaierImport(state.settings);
     // One-time fill of bundled product photos for products that have none.
     const fillImages = needsImageFill(state.settings);
-    if (state.staffUsers) setStaffUsers(state.staffUsers);
-    if (state.products) {
-      let list: Product[] = state.products;
-      if (importHaier) list = mergeHaierCatalog(list).products;
-      if (fillImages) list = fillProductImages(list).products;
-      setProducts(list);
+    const pending = getSyncStatus().pending;
+    // Each list: remember the server's copy as the base for later changes.
+    // A list with unsaved work on this device keeps the device's copy.
+    for (const key of Object.keys(listSetters)) {
+      const list = state[key];
+      if (!Array.isArray(list) || pending.includes(`col:${key}`)) continue;
+      primeBase(key, list);
+      let local: any[] = list;
+      if (key === 'products') {
+        if (importHaier) local = mergeHaierCatalog(local).products;
+        if (fillImages) local = fillProductImages(local).products;
+      }
+      if (key === 'accounts') local = ensureBusinessCashAccounts(local);
+      listSetters[key](local);
     }
-    if (state.customers) setCustomers(state.customers);
-    if (state.suppliers) setSuppliers(state.suppliers);
-    if (state.sales) setSales(state.sales);
-    if (state.installmentPlans) setInstallmentPlans(state.installmentPlans);
-    if (state.quotations) setQuotations(state.quotations);
-    if (state.supplierRequisitions) setSupplierRequisitions(state.supplierRequisitions);
-    if (state.purchaseOrders) setPurchaseOrders(state.purchaseOrders);
-    if (state.expenses) setExpenses(state.expenses);
-    if (state.accounts) setAccounts(ensureBusinessCashAccounts(state.accounts));
-    if (state.accountTransfers) setAccountTransfers(state.accountTransfers);
-    if (state.supplierPayments) setSupplierPayments(state.supplierPayments);
-    if (state.ledgerEntries) setLedgerEntries(state.ledgerEntries);
-    if (state.smsLogs) setSmsLogs(state.smsLogs);
-    if (state.stockAdjustments) setStockAdjustments(state.stockAdjustments);
-    if (state.damageLogs) setDamageLogs(state.damageLogs);
-    if (state.supplierReturns) setSupplierReturns(state.supplierReturns);
-    if (state.customerReturns) setCustomerReturns(state.customerReturns);
+    if (state._cursor) setChangeCursor(Number(state._cursor));
     if (state.settings) {
+      // What the server holds (as this app shows it) is already saved.
+      primeSaved('sing', 'settings', withFixedEnterpriseContact(state.settings));
       let next = state.settings;
       if (importHaier) next = markHaierImported(next);
       if (fillImages) next = markImagesFilled(next);
       setSettings(withFixedEnterpriseContact(next));
     }
-    if (state.auditConfig) setAuditConfig(state.auditConfig);
+    if (state.auditConfig) {
+      primeSaved('sing', 'auditConfig', state.auditConfig);
+      setAuditConfig(state.auditConfig);
+    }
+    for (const [k, v] of Object.entries(state.masterLists || {})) if (Array.isArray(v)) primeSaved('ml', k, v);
     applyMasterLists(state.masterLists);
     if (importHaier) {
       setBrands((prev) => addUnique(prev, ['Haier']));
@@ -787,7 +808,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           await sendUnsavedWork();
           const state = await fetchState();
-          if (!cancelled) applyFullState(state);
+          if (!cancelled) {
+            applyFullState(state);
+            startChangePolling();
+          }
           return;
         }
         apiLogout(); // token invalid/expired
@@ -820,6 +844,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await sendUnsavedWork();
       const state = await fetchState();
       applyFullState(state);
+      startChangePolling();
       showToast(`Welcome, ${user.name}`);
       return { ok: true };
     }
@@ -827,6 +852,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const logout = () => {
+    stopChangePolling();
     apiLogout();
     setIsAuthenticated(false);
     authRef.current = false;

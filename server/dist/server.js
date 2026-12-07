@@ -272,6 +272,195 @@ var MASTER_LIST_KEYS = [
   "crmLeadSources"
 ];
 
+// src/shared/recordSync.ts
+var stableJson = (v) => JSON.stringify(v, (_k, val) => val === void 0 ? null : val);
+var num2 = (v) => typeof v === "number" && Number.isFinite(v) ? v : 0;
+function applyChange(key, existing, change) {
+  if (!existing) return { ...change.doc, id: change.id };
+  const next = { ...existing, ...change.set || {}, id: change.id };
+  for (const k of Object.keys(next)) if (next[k] === null && change.set && k in change.set) delete next[k];
+  for (const [k, d] of Object.entries(change.add || {})) next[k] = num2(existing[k]) + d;
+  if (key === "purchaseOrders" && typeof next.totalCost === "number") {
+    const paid = num2(next.paidAmount);
+    next.paymentStatus = paid >= next.totalCost ? "paid" : paid > 0 ? "partial" : "due";
+  }
+  return next;
+}
+
+// server/src/authz.ts
+var WRITE = {
+  products: ["canManageInventory"],
+  customers: ["canManagePOS", "canManageCRM"],
+  suppliers: ["canManageInventory"],
+  sales: ["canManagePOS", "canManageCRM"],
+  installmentPlans: ["canManagePOS", "canManageCRM"],
+  quotations: ["canManagePOS", "canManageCRM"],
+  supplierRequisitions: ["canManageInventory"],
+  purchaseOrders: ["canManageInventory"],
+  expenses: ["canManageExpenses"],
+  smsLogs: "any",
+  stockAdjustments: ["canManageInventory"],
+  damageLogs: ["canManageInventory"],
+  supplierReturns: ["canManageInventory"],
+  customerReturns: ["canManagePOS"],
+  accounts: ["canManageExpenses"],
+  accountTransfers: ["canManageExpenses"],
+  supplierPayments: ["canManageInventory"],
+  ledgerEntries: ["canManagePOS", "canManageCRM"],
+  staffUsers: ["canManageRBAC"]
+};
+var SIDE_EFFECT = {
+  products: { fields: ["stockQty"], perms: ["canManagePOS", "canManageCRM"] },
+  accounts: { fields: ["currentBalance"], perms: ["canManagePOS", "canManageCRM", "canManageInventory"] },
+  customers: { fields: ["currentDue", "totalPurchases"], perms: ["canManagePOS", "canManageCRM"] },
+  suppliers: { fields: ["balance"], perms: ["canManageExpenses"] }
+};
+var has = (u, perms) => perms.some((p) => !!u.permissions?.[p]);
+var inScope = (u, business) => u.assignedBusiness === "all" || business == null || business === "all" || business === u.assignedBusiness;
+function checkChange(u, key, change, existing) {
+  if (u.role === "super_admin") return null;
+  if (key === "staffUsers") {
+    if (!has(u, ["canManageRBAC"])) return "no_permission";
+    const target = existing || change.doc;
+    if (target?.role === "super_admin" || change.doc?.role === "super_admin" || change.set?.role === "super_admin") return "super_admin_only";
+    if (change.id === u.id && (change.set?.permissions !== void 0 || change.set?.role !== void 0 || change.set?.assignedBusiness !== void 0)) return "cannot_change_own_access";
+    return null;
+  }
+  if (!inScope(u, existing?.business) || !inScope(u, change.doc?.business) || !inScope(u, change.set?.business)) return "other_business";
+  const rule = WRITE[key];
+  if (!rule) return "unknown_list";
+  if (rule === "any" || has(u, rule)) return null;
+  const side = SIDE_EFFECT[key];
+  if (side && existing && !change.isNew && has(u, side.perms)) {
+    const setKeys = Object.keys(change.set || {});
+    const addKeys = Object.keys(change.add || {});
+    if (setKeys.length === 0 && addKeys.length > 0 && addKeys.every((k) => side.fields.includes(k))) return null;
+  }
+  return "no_permission";
+}
+function checkDelete(u, key, existing) {
+  if (u.role === "super_admin") return null;
+  if (key === "staffUsers") return "super_admin_only";
+  if (existing && !inScope(u, existing.business)) return "other_business";
+  const rule = WRITE[key];
+  if (!rule) return "unknown_list";
+  if (rule === "any" || has(u, rule)) return null;
+  return "no_permission";
+}
+var STAFF_SETTINGS_FIELDS = ["catalogImports", "imagesFilled", "imageFillVersion"];
+
+// server/src/changes.ts
+var ready = null;
+var ensureTombstones = () => ready ??= getPool().query(
+  `CREATE TABLE IF NOT EXISTS record_tombstones (
+        coll VARCHAR(64) NOT NULL,
+        id VARCHAR(64) NOT NULL,
+        deleted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (coll, id),
+        INDEX idx_tomb_time (deleted_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+).catch((err) => {
+  ready = null;
+  throw err;
+});
+var parse = (v) => typeof v === "string" ? JSON.parse(v) : v;
+async function writeRow(conn, def, obj) {
+  const cols = ["id", ...def.index.map((i) => i.col), "data"];
+  const colList = cols.map((c) => `\`${c}\``).join(", ");
+  const updates = [...def.index.map((i) => i.col), "data"].map((c) => `\`${c}\` = VALUES(\`${c}\`)`).join(", ");
+  await conn.query(
+    `INSERT INTO \`${def.table}\` (${colList}) VALUES (${cols.map(() => "?").join(", ")}) ON DUPLICATE KEY UPDATE ${updates}`,
+    [obj.id, ...def.index.map((i) => i.get(obj)), JSON.stringify(obj)]
+  );
+}
+async function applyBatch(def, batch, user, deviceId) {
+  await ensureTombstones();
+  const conn = await getPool().getConnection();
+  const out = { rows: [], deleted: [], renamed: [], rejected: [] };
+  try {
+    await conn.beginTransaction();
+    for (const change of batch.upserts || []) {
+      if (!change || change.id == null || !change.doc || typeof change.doc !== "object") continue;
+      const id = String(change.id);
+      const [found] = await conn.query(`SELECT data FROM \`${def.table}\` WHERE id = ? FOR UPDATE`, [id]);
+      const existing = found.length ? parse(found[0].data) : null;
+      const reason = checkChange(user, def.key, change, existing);
+      if (reason) {
+        out.rejected.push({ id, reason });
+        if (existing) out.rows.push(existing);
+        continue;
+      }
+      let next;
+      if (change.isNew && existing) {
+        if (stableJson({ ...existing, _dev: void 0 }) === stableJson({ ...change.doc, _dev: void 0 }) || existing._dev === deviceId) {
+          next = { ...existing, ...change.doc, id, _dev: existing._dev };
+        } else {
+          let n = 1;
+          let newId = "";
+          for (; ; ) {
+            newId = `${id}-${String.fromCharCode(65 + n)}`;
+            const [taken] = await conn.query(`SELECT id FROM \`${def.table}\` WHERE id = ?`, [newId]);
+            if (!taken.length) break;
+            n += 1;
+          }
+          next = { ...change.doc, id: newId, _dev: deviceId };
+          out.renamed.push({ from: id, to: newId });
+        }
+      } else {
+        next = applyChange(def.key, existing, change);
+        if (!existing) next._dev = deviceId;
+      }
+      await writeRow(conn, def, next);
+      await conn.query(`DELETE FROM record_tombstones WHERE coll = ? AND id = ?`, [def.key, next.id]);
+      out.rows.push(next);
+    }
+    for (const rawId of batch.deletes || []) {
+      const id = String(rawId);
+      const [found] = await conn.query(`SELECT data FROM \`${def.table}\` WHERE id = ? FOR UPDATE`, [id]);
+      const existing = found.length ? parse(found[0].data) : null;
+      const reason = checkDelete(user, def.key, existing);
+      if (reason) {
+        out.rejected.push({ id, reason });
+        if (existing) out.rows.push(existing);
+        continue;
+      }
+      await conn.query(`DELETE FROM \`${def.table}\` WHERE id = ?`, [id]);
+      await conn.query(
+        `INSERT INTO record_tombstones (coll, id, deleted_at) VALUES (?, ?, CURRENT_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE deleted_at = CURRENT_TIMESTAMP(3)`,
+        [def.key, id]
+      );
+      out.deleted.push(id);
+    }
+    await conn.commit();
+    return out;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+async function changesSince(sinceMs) {
+  await ensureTombstones();
+  const pool2 = getPool();
+  const [[clock]] = await pool2.query(`SELECT ROUND(UNIX_TIMESTAMP(NOW(3)) * 1000) AS now`);
+  const cursor = Number(clock.now);
+  const from = Math.max(0, sinceMs / 1e3 - 2);
+  const changed = {};
+  for (const def of COLLECTIONS) {
+    const [rows] = await pool2.query(`SELECT data FROM \`${def.table}\` WHERE updated_at >= FROM_UNIXTIME(?)`, [from]);
+    if (rows.length) changed[def.key] = rows.map((r) => parse(r.data));
+  }
+  const [tombs] = await pool2.query(`SELECT coll, id FROM record_tombstones WHERE deleted_at >= FROM_UNIXTIME(?)`, [from]);
+  const deleted = {};
+  for (const t of tombs) (deleted[t.coll] ||= []).push(t.id);
+  return { cursor, changed, deleted };
+}
+async function serverNowMs() {
+  const [[clock]] = await getPool().query(`SELECT ROUND(UNIX_TIMESTAMP(NOW(3)) * 1000) AS now`);
+  return Number(clock.now);
+}
+
 // server/src/repo.ts
 function parseData(raw) {
   return typeof raw === "string" ? JSON.parse(raw) : raw;
@@ -297,45 +486,6 @@ async function getAllState() {
   }
   state.masterLists = masterLists;
   return state;
-}
-async function replaceCollection(def, items) {
-  const pool2 = getPool();
-  const conn = await pool2.getConnection();
-  try {
-    await conn.beginTransaction();
-    await conn.query(`DELETE FROM \`${def.table}\``);
-    if (Array.isArray(items)) {
-      const seen = /* @__PURE__ */ new Map();
-      for (const o of items) if (o && o.id != null) seen.set(String(o.id), o);
-      if (seen.size !== items.length) {
-        console.warn(`replaceCollection(${def.key}): dropped ${items.length - seen.size} item(s) without id or with a repeated id`);
-      }
-      items = [...seen.values()];
-    }
-    if (Array.isArray(items) && items.length > 0) {
-      const cols = ["id", ...def.index.map((i) => i.col), "data"];
-      const colList = cols.map((c) => `\`${c}\``).join(", ");
-      const CHUNK = 200;
-      for (let start = 0; start < items.length; start += CHUNK) {
-        const slice = items.slice(start, start + CHUNK);
-        const placeholders = slice.map(() => `(${cols.map(() => "?").join(", ")})`).join(", ");
-        const values = [];
-        for (const o of slice) {
-          values.push(o.id, ...def.index.map((i) => i.get(o)), JSON.stringify(o));
-        }
-        await conn.query(
-          `INSERT INTO \`${def.table}\` (${colList}) VALUES ${placeholders}`,
-          values
-        );
-      }
-    }
-    await conn.commit();
-  } catch (err) {
-    await conn.rollback();
-    throw err;
-  } finally {
-    conn.release();
-  }
 }
 async function getCollectionItems(def) {
   const [rows] = await getPool().query(
@@ -517,16 +667,50 @@ app.get(
   "/api/state",
   requireAuth,
   wrap(async (_req, res) => {
+    const cursor = await serverNowMs();
     const state = await getAllState();
-    res.json(state);
+    res.json({ ...state, _cursor: cursor });
+  })
+);
+async function requester(req) {
+  const p = await getStaffProfile(req.auth.sub);
+  if (!p) return null;
+  return {
+    id: String(p.id),
+    role: p.role === "super_admin" ? "super_admin" : "staff",
+    assignedBusiness: p.assignedBusiness || "all",
+    permissions: p.permissions || {}
+  };
+}
+app.post(
+  "/api/collections/:key/changes",
+  requireAuth,
+  wrap(async (req, res) => {
+    const def = COLLECTION_BY_KEY[req.params.key];
+    if (!def) return res.status(404).json({ error: "unknown_collection", key: req.params.key });
+    const user = await requester(req);
+    if (!user) return res.status(401).json({ error: "unauthorized" });
+    const body = req.body || {};
+    if (!Array.isArray(body.upserts) || !Array.isArray(body.deletes)) return res.status(400).json({ error: "expected_batch" });
+    const result = await applyBatch(def, { upserts: body.upserts, deletes: body.deletes }, user, String(body.deviceId || "unknown"));
+    res.json({ ok: true, key: def.key, ...result });
+  })
+);
+app.get(
+  "/api/changes",
+  requireAuth,
+  wrap(async (req, res) => {
+    const since = Number(req.query.since);
+    if (!Number.isFinite(since) || since <= 0) return res.status(400).json({ error: "bad_since" });
+    res.json(await changesSince(since));
   })
 );
 app.post(
   "/api/admin/users",
   requireAuth,
   wrap(async (req, res) => {
-    const requester = await getStaffProfile(req.auth.sub);
-    if (!requester || requester.role !== "super_admin") {
+    const requester2 = await getStaffProfile(req.auth.sub);
+    if (!requester2 || requester2.role !== "super_admin") {
       return res.status(403).json({ error: "forbidden" });
     }
     const { name, email, password, assignedBusiness, permissions, role } = req.body || {};
@@ -564,23 +748,29 @@ app.post(
     res.json({ ok: true, user: staffUser });
   })
 );
-app.put(
-  "/api/collections/:key",
-  requireAuth,
-  wrap(async (req, res) => {
-    const def = COLLECTION_BY_KEY[req.params.key];
-    if (!def) return res.status(404).json({ error: "unknown_collection", key: req.params.key });
-    if (!Array.isArray(req.body)) return res.status(400).json({ error: "expected_array" });
-    await replaceCollection(def, req.body);
-    res.json({ ok: true, key: def.key, count: req.body.length });
-  })
-);
+app.put("/api/collections/:key", requireAuth, (_req, res) => {
+  res.status(410).json({ error: "replaced_by_record_changes", hint: "Reload the page to get the current version." });
+});
 app.put(
   "/api/singletons/:key",
   requireAuth,
   wrap(async (req, res) => {
     if (!SINGLETON_KEYS.includes(req.params.key))
       return res.status(404).json({ error: "unknown_singleton", key: req.params.key });
+    const user = await requester(req);
+    if (!user) return res.status(401).json({ error: "unauthorized" });
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) return res.status(400).json({ error: "expected_object" });
+    if (user.role !== "super_admin") {
+      if (req.params.key === "auditConfig") {
+        if (!user.permissions.canManageAuditConfig) return res.status(403).json({ error: "no_permission" });
+      } else {
+        const current = await getSingleton("settings") || {};
+        const next = { ...current };
+        for (const f of STAFF_SETTINGS_FIELDS) if (f in req.body) next[f] = req.body[f];
+        await setSingleton("settings", next);
+        return res.json({ ok: true, key: "settings", limited: true });
+      }
+    }
     await setSingleton(req.params.key, req.body);
     res.json({ ok: true, key: req.params.key });
   })
