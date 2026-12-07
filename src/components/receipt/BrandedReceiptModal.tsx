@@ -301,7 +301,7 @@ export const BrandedReceiptModal: React.FC<BrandedReceiptModalProps> = ({
 
   return (
     <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto print:p-0 print:bg-white print:static">
-      <div className="bg-white rounded-3xl shadow-2xl max-w-4xl w-full max-h-[94vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200 my-auto print:max-h-none print:shadow-none print:border-none print:rounded-none">
+      <div className="bg-white rounded-3xl shadow-2xl max-w-4xl w-full max-h-[calc(94*var(--zvh))] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200 my-auto print:max-h-none print:shadow-none print:border-none print:rounded-none">
 
         {/* Top Control Header Bar (Hidden in Print) */}
         <div className="relative bg-slate-900 text-white px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4 border-b border-slate-800 print:hidden shrink-0">
@@ -610,6 +610,7 @@ export const BrandedReceiptModal: React.FC<BrandedReceiptModalProps> = ({
               </div>
               <div className="text-center">
                 <p className="font-semibold text-slate-700 mb-1">Served by: {invoice.createdByStaffName}</p>
+                {invoice.srName && <p className="font-semibold text-slate-900 mb-1">SR: {invoice.srName}</p>}
                 <div className="border-b border-slate-400 w-44 mb-1"></div>
                 <p className="font-extrabold text-slate-900">{brandTitle}</p>
                 <p className="text-[10px] text-slate-500">Authorized Signature & Seal</p>

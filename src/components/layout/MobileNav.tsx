@@ -97,7 +97,7 @@ export const MobileNav: React.FC = () => {
             onClick={() => setMenuOpen(false)}
             className="absolute inset-0 bg-black/40 animate-in fade-in duration-200"
           />
-          <div className="absolute bottom-0 inset-x-0 max-h-[88vh] flex flex-col bg-white text-[#16181D] rounded-t-2xl shadow-2xl animate-in slide-in-from-bottom duration-300">
+          <div className="absolute bottom-0 inset-x-0 max-h-[calc(88*var(--zvh))] flex flex-col bg-white text-[#16181D] rounded-t-2xl shadow-2xl animate-in slide-in-from-bottom duration-300">
             <div className="pt-2.5 pb-1 flex justify-center">
               <span className="w-10 h-1 rounded-full bg-[#D1D5DB]" />
             </div>

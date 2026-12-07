@@ -533,6 +533,57 @@ app.put(
     res.json({ ok: true, key: req.params.key, count: req.body.length });
   })
 );
+var ATTACHMENT_TYPES = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
+var ATTACHMENT_MAX_BYTES = 8 * 1024 * 1024;
+var attachmentsReady = null;
+var ensureAttachmentsTable = () => attachmentsReady ??= getPool().query(
+  `CREATE TABLE IF NOT EXISTS attachments (
+        id VARCHAR(64) PRIMARY KEY,
+        name VARCHAR(255),
+        mime VARCHAR(100) NOT NULL,
+        size_bytes INT NOT NULL,
+        content LONGBLOB NOT NULL,
+        created_by VARCHAR(64),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+).catch((err) => {
+  attachmentsReady = null;
+  throw err;
+});
+app.post(
+  "/api/attachments",
+  requireAuth,
+  wrap(async (req, res) => {
+    const mime = String(req.body?.mime || "");
+    const name = String(req.body?.name || "file").slice(0, 255);
+    const b64 = String(req.body?.dataBase64 || "");
+    if (!ATTACHMENT_TYPES.has(mime)) return res.status(400).json({ error: "unsupported_type" });
+    const bytes = Buffer.from(b64, "base64");
+    if (!bytes.length) return res.status(400).json({ error: "empty_file" });
+    if (bytes.length > ATTACHMENT_MAX_BYTES) return res.status(413).json({ error: "too_large" });
+    await ensureAttachmentsTable();
+    const id = `att_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    await getPool().query(
+      "INSERT INTO attachments (id, name, mime, size_bytes, content, created_by) VALUES (?, ?, ?, ?, ?, ?)",
+      [id, name, mime, bytes.length, bytes, req.auth.sub]
+    );
+    res.json({ ok: true, id, name, mime, size: bytes.length });
+  })
+);
+app.get(
+  "/api/attachments/:id",
+  requireAuth,
+  wrap(async (req, res) => {
+    await ensureAttachmentsTable();
+    const [rows] = await getPool().query("SELECT name, mime, content FROM attachments WHERE id = ?", [req.params.id]);
+    const row = rows[0];
+    if (!row) return res.status(404).json({ error: "not_found" });
+    res.setHeader("Content-Type", row.mime);
+    res.setHeader("Content-Disposition", `inline; filename="${encodeURIComponent(row.name || "file")}"`);
+    res.setHeader("Cache-Control", "private, max-age=86400");
+    res.send(row.content);
+  })
+);
 if (existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR));
   app.get("*", (req, res, next) => {

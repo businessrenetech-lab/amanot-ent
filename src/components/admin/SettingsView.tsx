@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { SalesRepsCard, StartFreshCard } from './SettingsExtras';
 import { Settings, Eye, EyeOff, Smartphone, Building2, Save, CheckCircle2, Landmark, ExternalLink, ImageIcon, Upload, Trash2, Plus } from 'lucide-react';
 
 export const SettingsView: React.FC = () => {
@@ -333,6 +334,9 @@ export const SettingsView: React.FC = () => {
         </button>
 
       </form>
+
+      <SalesRepsCard />
+      <StartFreshCard />
     </div>
   );
 };

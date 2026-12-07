@@ -250,7 +250,7 @@ export const BulkEditProductsModal: React.FC<BulkEditProductsModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleApplyBulkEdits} className="p-6 space-y-6 max-h-[70vh] overflow-y-auto">
+        <form onSubmit={handleApplyBulkEdits} className="p-6 space-y-6 max-h-[calc(70*var(--zvh))] overflow-y-auto">
 
           {/* SECTION 1: PRICE CALCULATIONS */}
           <div className="space-y-4 bg-slate-50 p-4 rounded-2xl border border-slate-200">

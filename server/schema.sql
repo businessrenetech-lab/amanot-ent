@@ -233,3 +233,16 @@ CREATE TABLE IF NOT EXISTS auth_users (
   created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Uploaded files (challan copies for stock entries). Kept out of the synced
+-- collections so the purchase-order list stays small; a purchase order only
+-- stores the attachment id. The server also creates this table on start.
+CREATE TABLE IF NOT EXISTS attachments (
+  id          VARCHAR(64) PRIMARY KEY,
+  name        VARCHAR(255),
+  mime        VARCHAR(100) NOT NULL,
+  size_bytes  INT NOT NULL,
+  content     LONGBLOB NOT NULL,
+  created_by  VARCHAR(64),
+  created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

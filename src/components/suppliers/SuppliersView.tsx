@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { SupplierRequisitionModal } from './SupplierRequisitionModal';
 import { BulkProductEntryModal } from './BulkProductEntryModal';
+import { StockOrdersPanel } from './StockOrdersPanel';
 
 export const SuppliersView: React.FC = () => {
   const {
@@ -56,6 +57,8 @@ export const SuppliersView: React.FC = () => {
   } = useApp();
 
   const [activeSubTab, setActiveSubTab] = useState<'suppliers' | 'requisitions' | 'purchase_orders' | 'supplier_payments'>('suppliers');
+  const [supplierSearch, setSupplierSearch] = useState('');
+  const [orderSupplierFilter, setOrderSupplierFilter] = useState('all');
 
   // Modals state
   const [isAddSupplierModal, setIsAddSupplierModal] = useState(false);
@@ -380,232 +383,275 @@ export const SuppliersView: React.FC = () => {
     return { total, cash, bankMfs, pendingChequeVal, pendingChequeCount };
   }, [filteredSupplierPayments]);
 
+  const tabs: { id: typeof activeSubTab; label: string; count: number }[] = [
+    { id: 'suppliers', label: 'Suppliers', count: suppliers.length },
+    { id: 'purchase_orders', label: 'Stock received', count: filteredPOs.length },
+    { id: 'requisitions', label: 'Requisitions', count: filteredRequisitions.length },
+    { id: 'supplier_payments', label: 'Payments', count: filteredSupplierPayments.length }
+  ];
+  const monthPrefix = todayStr.slice(0, 7);
+  const monthPOs = filteredPOs.filter((po) => po.createdAt.startsWith(monthPrefix));
+  const monthUnits = monthPOs.reduce((t, po) => t + po.items.reduce((u, i) => u + i.quantity, 0), 0);
+  const monthValue = monthPOs.reduce((t, po) => t + po.totalCost, 0);
+  const visibleSuppliers = suppliers.filter(
+    (s) =>
+      (activeBusiness === 'all' || s.business === activeBusiness) &&
+      (currentUser.assignedBusiness === 'all' || s.business === currentUser.assignedBusiness)
+  );
+  const owedTotal = visibleSuppliers.reduce((t, s) => t + (s.balance || 0), 0);
+  const openReqs = filteredRequisitions.filter((r) => r.status !== 'fulfilled' && r.status !== 'rejected').length;
+  const supplierQ = supplierSearch.trim().toLowerCase();
+  const listedSuppliers = visibleSuppliers.filter(
+    (s) =>
+      !supplierQ ||
+      s.companyName.toLowerCase().includes(supplierQ) ||
+      s.name.toLowerCase().includes(supplierQ) ||
+      (s.phone || '').includes(supplierQ) ||
+      s.brandsSupplied.some((b) => b.toLowerCase().includes(supplierQ))
+  );
+  const tkf = (n: number) => `৳${Math.round(n).toLocaleString('en-IN')}`;
+
   return (
     <div className="space-y-6">
-      
-      {/* Top Header */}
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+      {/* Header */}
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-4">
         <div>
-          <h1 className="text-[22px] font-semibold text-[#16181D] tracking-tight flex items-center gap-2">
-            <Truck className="w-6 h-6 text-teal-600" />
-            Suppliers
-          </h1>
-          <p className="text-sm text-[#6B7280] mt-1 max-w-2xl">
-            Distributor partners, stock requisitions, bulk product entries, and supplier payments ledger.
-          </p>
+          <h1 className="text-[22px] font-semibold text-[#16181D] tracking-tight">Suppliers</h1>
+          <p className="text-sm text-[#6B7280] mt-1">Who you buy from, what arrived under each order, and what you still owe.</p>
         </div>
-
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => handleOpenAddSupplierPayment()}
-            className="flex items-center gap-2 px-3.5 py-2 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-xl shadow transition"
+            onClick={() => setIsAddSupplierModal(true)}
+            className="flex items-center gap-2 h-10 px-4 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-800"
           >
-            <DollarSign className="w-4 h-4" />
-            Pay Supplier Due
+            <Plus className="w-4 h-4" /> Add supplier
           </button>
-
+          <button
+            onClick={() => handleOpenAddSupplierPayment()}
+            className="flex items-center gap-2 h-10 px-4 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-800"
+          >
+            <DollarSign className="w-4 h-4" /> Pay supplier
+          </button>
           <button
             onClick={() => handleOpenBulkEntry()}
-            className="flex items-center gap-2 px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs rounded-xl shadow-lg transition"
+            className="flex items-center gap-2 h-10 px-4 rounded-lg bg-[#2E3192] hover:bg-[#25277A] text-white text-sm font-semibold"
           >
-            <PackagePlus className="w-4 h-4" />
-            Bulk Product Entry
-          </button>
-
-          <button
-            onClick={() => setIsAddSupplierModal(true)}
-            className="flex items-center gap-2 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition"
-          >
-            <Plus className="w-4 h-4" />
-            Add Supplier
+            <PackagePlus className="w-4 h-4" /> Receive stock
           </button>
         </div>
       </div>
 
-      {/* Navigation Sub-Tabs */}
-      <div className="flex border-b border-slate-200 gap-4 overflow-x-auto">
-        <button
-          onClick={() => setActiveSubTab('suppliers')}
-          className={`pb-3 px-2 font-black text-xs border-b-2 flex items-center gap-2 transition whitespace-nowrap ${
-            activeSubTab === 'suppliers'
-              ? 'border-teal-600 text-teal-700'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Truck className="w-4 h-4" />
-          Suppliers Directory ({suppliers.length})
-        </button>
+      {/* Summary */}
+      <dl className="bg-white border border-slate-200 rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-slate-200 max-lg:[&>*:nth-child(-n+2)]:border-b lg:divide-x [&>*:nth-child(odd)]:max-lg:border-r">
+        <div className="px-5 py-4">
+          <dt className="text-xs text-slate-500">Suppliers</dt>
+          <dd className="mt-1 text-xl font-semibold text-slate-900 tabular-nums">{visibleSuppliers.length}</dd>
+        </div>
+        <div className="px-5 py-4">
+          <dt className="text-xs text-slate-500">You owe suppliers</dt>
+          <dd className={`mt-1 text-xl font-semibold tabular-nums ${owedTotal > 0 ? 'text-rose-700' : 'text-slate-900'}`}>{tkf(owedTotal)}</dd>
+        </div>
+        <div className="px-5 py-4">
+          <dt className="text-xs text-slate-500">Received this month</dt>
+          <dd className="mt-1 text-xl font-semibold text-slate-900 tabular-nums">
+            {monthUnits} <span className="text-sm font-normal text-slate-500">units · {tkf(monthValue)}</span>
+          </dd>
+        </div>
+        <div className="px-5 py-4">
+          <dt className="text-xs text-slate-500">Open requisitions</dt>
+          <dd className="mt-1 text-xl font-semibold text-slate-900 tabular-nums">{openReqs}</dd>
+        </div>
+      </dl>
 
-        <button
-          onClick={() => setActiveSubTab('requisitions')}
-          className={`pb-3 px-2 font-black text-xs border-b-2 flex items-center gap-2 transition whitespace-nowrap ${
-            activeSubTab === 'requisitions'
-              ? 'border-purple-600 text-purple-700'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <FileText className="w-4 h-4" />
-          Supplier Requisitions ({filteredRequisitions.length})
-        </button>
-
-        <button
-          onClick={() => setActiveSubTab('purchase_orders')}
-          className={`pb-3 px-2 font-black text-xs border-b-2 flex items-center gap-2 transition whitespace-nowrap ${
-            activeSubTab === 'purchase_orders'
-              ? 'border-blue-600 text-blue-700'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Package className="w-4 h-4" />
-          Bulk Stock & PO Audit ({filteredPOs.length})
-        </button>
-
-        <button
-          onClick={() => setActiveSubTab('supplier_payments')}
-          className={`pb-3 px-2 font-black text-xs border-b-2 flex items-center gap-2 transition whitespace-nowrap ${
-            activeSubTab === 'supplier_payments'
-              ? 'border-indigo-600 text-indigo-700'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <FileCheck className="w-4 h-4" />
-          Supplier Payments & Date Tracking ({filteredSupplierPayments.length})
-        </button>
+      {/* Tabs */}
+      <div role="tablist" aria-label="Supplier sections" className="flex gap-1 border-b border-slate-200 overflow-x-auto">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={activeSubTab === t.id}
+            onClick={() => setActiveSubTab(t.id)}
+            className={`-mb-px px-3 py-2.5 text-sm font-semibold border-b-2 whitespace-nowrap transition ${
+              activeSubTab === t.id ? 'border-[#2E3192] text-[#2E3192]' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            {t.label}
+            <span className="ml-1.5 text-xs font-medium text-slate-400 tabular-nums">{t.count}</span>
+          </button>
+        ))}
       </div>
 
-      {/* SUB-TAB 1: SUPPLIERS DIRECTORY */}
+      {/* SUPPLIERS */}
       {activeSubTab === 'suppliers' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {suppliers.map((sup) => {
-            const isElectronics = sup.business === 'amanot_electronics';
-
-            return (
-              <div key={sup.id} className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4 hover:shadow-md transition">
-                <div className="flex justify-between items-start border-b pb-3">
-                  <div>
-                    <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-extrabold border mb-1 ${
-                      isElectronics ? 'bg-blue-50 text-blue-800 border-blue-200' : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                    }`}>
-                      {isElectronics ? 'Amanot Electronics Partner' : 'Amanot Enterprise Partner'}
-                    </span>
-                    <h3 className="text-base font-black text-slate-900">{sup.companyName}</h3>
-                    <p className="text-xs text-slate-500 font-medium">Contact Person: {sup.name}</p>
-                  </div>
-
-                  <div className="text-right">
-                    <span className="text-xs text-slate-400 block font-bold">Owed Balance</span>
-                    <span className="text-lg font-black font-mono text-rose-600">৳{sup.balance.toLocaleString()}</span>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5 text-xs text-slate-600">
-                  <p className="flex items-center gap-2"><Phone className="w-3.5 h-3.5 text-slate-400" /> {sup.phone}</p>
-                  <p className="flex items-center gap-2"><MapPin className="w-3.5 h-3.5 text-slate-400" /> {sup.address}</p>
-                  <p className="flex items-center gap-2">
-                    <span className="font-bold text-slate-700">Brands Supplied:</span>
-                    <span className="font-semibold text-teal-700">{sup.brandsSupplied.join(', ')}</span>
-                  </p>
-                </div>
-
-                <div className="pt-3 border-t flex justify-end gap-2">
-                  <button
-                    onClick={() => handleOpenAddSupplierPayment(sup.id)}
-                    className="w-full py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 transition"
-                  >
-                    <DollarSign className="w-3.5 h-3.5" /> Pay Supplier Due Now
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+        <div className="space-y-3">
+          <div className="relative max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={supplierSearch}
+              onChange={(e) => setSupplierSearch(e.target.value)}
+              placeholder="Search name, phone or brand"
+              aria-label="Search suppliers"
+              className="w-full pl-9 pr-3 py-2.5 border border-slate-300 rounded-xl text-sm bg-white"
+            />
+          </div>
+          {listedSuppliers.length === 0 ? (
+            <div className="bg-white border border-dashed border-slate-300 rounded-2xl py-12 text-center">
+              <p className="text-sm font-semibold text-slate-800">{supplierQ ? 'No supplier matches that search.' : 'No suppliers yet.'}</p>
+              <button
+                onClick={() => setIsAddSupplierModal(true)}
+                className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#2E3192] hover:bg-[#25277A] text-white text-sm font-semibold"
+              >
+                <Plus className="w-4 h-4" /> Add supplier
+              </button>
+            </div>
+          ) : (
+            <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto">
+              <table className="w-full text-sm min-w-[760px]">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
+                    <th className="text-left font-medium px-5 py-2.5">Supplier</th>
+                    <th className="text-left font-medium px-4 py-2.5">Phone</th>
+                    <th className="text-left font-medium px-4 py-2.5">Brands</th>
+                    <th className="text-right font-medium px-4 py-2.5">Orders</th>
+                    <th className="text-right font-medium px-4 py-2.5">You owe</th>
+                    <th className="px-5 py-2.5"><span className="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {listedSuppliers.map((sup) => {
+                    const supPOs = purchaseOrders.filter((po) => po.supplierId === sup.id);
+                    const orderCount = new Set(supPOs.map((po) => po.orderNo?.trim().toLowerCase() || po.id)).size;
+                    return (
+                      <tr key={sup.id} className="hover:bg-slate-50">
+                        <td className="px-5 py-3">
+                          <p className="font-semibold text-slate-900">{sup.companyName}</p>
+                          <p className="text-xs text-slate-500">
+                            {sup.name} · {sup.business === 'amanot_electronics' ? 'Electronics' : 'Enterprise'}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
+                          {sup.phone ? (
+                            <a href={`tel:${sup.phone}`} className="hover:text-[#2E3192]">
+                              {sup.phone}
+                            </a>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-slate-700">{sup.brandsSupplied.join(', ') || '—'}</td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            onClick={() => {
+                              setOrderSupplierFilter(sup.id);
+                              setActiveSubTab('purchase_orders');
+                            }}
+                            className="tabular-nums font-semibold text-[#2E3192] hover:underline disabled:text-slate-400 disabled:no-underline"
+                            disabled={orderCount === 0}
+                          >
+                            {orderCount}
+                          </button>
+                        </td>
+                        <td className={`px-4 py-3 text-right tabular-nums font-semibold ${sup.balance > 0 ? 'text-rose-700' : 'text-slate-500'}`}>
+                          {tkf(sup.balance)}
+                        </td>
+                        <td className="px-5 py-3 text-right whitespace-nowrap">
+                          <button
+                            onClick={() => handleOpenAddSupplierPayment(sup.id)}
+                            className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:border-[#2E3192] hover:text-[#2E3192]"
+                          >
+                            Pay
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
-      {/* SUB-TAB 2: SUPPLIER REQUISITIONS */}
+      {/* REQUISITIONS */}
       {activeSubTab === 'requisitions' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6">
-          <div className="flex justify-between items-center border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <FileText className="w-5 h-5 text-purple-600" />
-                Active Supplier Requisitions
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Manage demands sent to distributors before stock arrival.
-              </p>
-            </div>
-
+        <div className="space-y-3">
+          <div className="flex justify-between items-center gap-3">
+            <p className="text-sm text-slate-500">Orders you've asked suppliers for, before the stock arrives.</p>
             <button
               onClick={handleOpenCreateRequisition}
-              className="px-3.5 py-1.5 bg-purple-600 text-white font-bold text-xs rounded-xl hover:bg-purple-700 transition flex items-center gap-1.5"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-800"
             >
-              <Plus className="w-4 h-4" /> New Requisition
+              <Plus className="w-4 h-4" /> New requisition
             </button>
           </div>
-
-          <div className="overflow-x-auto border border-slate-200 rounded-xl">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead className="bg-slate-100 font-bold text-slate-700 border-b">
-                <tr>
-                  <th className="p-3">Req ID</th>
-                  <th className="p-3">Distributor</th>
-                  <th className="p-3">Req Date</th>
-                  <th className="p-3 text-center">Items</th>
-                  <th className="p-3 text-right">Est. Cost</th>
-                  <th className="p-3 text-center">Status</th>
-                  <th className="p-3 text-center">Actions</th>
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto">
+            <table className="w-full text-sm min-w-[720px]">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
+                  <th className="text-left font-medium px-5 py-2.5">Requisition</th>
+                  <th className="text-left font-medium px-4 py-2.5">Supplier</th>
+                  <th className="text-left font-medium px-4 py-2.5">Date</th>
+                  <th className="text-right font-medium px-4 py-2.5">Products</th>
+                  <th className="text-right font-medium px-4 py-2.5">Est. cost</th>
+                  <th className="text-left font-medium px-4 py-2.5">Status</th>
+                  <th className="px-5 py-2.5"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 font-mono">
+              <tbody className="divide-y divide-slate-100">
                 {filteredRequisitions.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="p-6 text-center text-slate-500 font-sans text-xs">
-                      No supplier requisitions found. Click "New Requisition" above to issue one.
+                    <td colSpan={7} className="px-5 py-10 text-center text-sm text-slate-500">
+                      No requisitions yet.
                     </td>
                   </tr>
                 ) : (
                   filteredRequisitions.map((req) => (
-                    <tr key={req.id} className="hover:bg-slate-50 transition">
-                      <td className="p-3 font-sans font-black text-slate-900">#{req.id}</td>
-                      <td className="p-3 font-sans font-bold text-slate-800">{req.supplierName}</td>
-                      <td className="p-3 text-slate-600">{req.requisitionDate}</td>
-                      <td className="p-3 text-center font-sans font-bold">{req.items.length} Product(s)</td>
-                      <td className="p-3 text-right font-black text-slate-900">৳{req.totalEstimatedCost.toLocaleString()}</td>
-                      <td className="p-3 text-center font-sans font-bold">
-                        <span className={`px-2 py-0.5 rounded text-[10px] ${
-                          req.status === 'fulfilled'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : req.status === 'approved'
-                            ? 'bg-blue-100 text-blue-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}>
-                          {req.status.toUpperCase()}
+                    <tr key={req.id} className="hover:bg-slate-50">
+                      <td className="px-5 py-3 font-semibold text-slate-900">{req.id}</td>
+                      <td className="px-4 py-3 text-slate-700">{req.supplierName}</td>
+                      <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{req.requisitionDate}</td>
+                      <td className="px-4 py-3 text-right tabular-nums">{req.items.length}</td>
+                      <td className="px-4 py-3 text-right tabular-nums font-semibold">{tkf(req.totalEstimatedCost)}</td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded-full text-xs font-semibold capitalize ${
+                            req.status === 'fulfilled'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : req.status === 'approved'
+                              ? 'bg-indigo-50 text-indigo-700'
+                              : req.status === 'rejected'
+                              ? 'bg-rose-50 text-rose-700'
+                              : 'bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {req.status.replace('_', ' ')}
                         </span>
                       </td>
-                      <td className="p-3 text-center font-sans">
-                        <div className="flex justify-center items-center gap-1.5">
+                      <td className="px-5 py-3">
+                        <div className="flex justify-end items-center gap-1.5">
                           <button
                             onClick={() => exportSupplierRequisitionPDF(req, settings)}
-                            className="px-2 py-1 bg-purple-50 text-purple-700 hover:bg-purple-100 rounded text-[10px] font-black border border-purple-200 transition flex items-center gap-1 shadow-2xs"
-                            title="Export Branded Requisition PDF in new tab"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:border-[#2E3192] hover:text-[#2E3192]"
                           >
-                            <Printer className="w-3.5 h-3.5 text-purple-600" /> Export PDF
+                            <Printer className="w-3.5 h-3.5" /> PDF
                           </button>
                           {req.status !== 'fulfilled' && (
                             <button
                               onClick={() => handleOpenBulkEntry(req)}
-                              className="px-2 py-1 bg-teal-50 text-teal-700 hover:bg-teal-100 rounded text-[10px] font-extrabold transition"
-                              title="Receive Stock from Supplier"
+                              className="px-2.5 py-1 rounded-lg bg-[#2E3192] hover:bg-[#25277A] text-white text-xs font-semibold"
                             >
-                              Receive Stock
+                              Receive
                             </button>
                           )}
                           <button
-                            onClick={() => deleteSupplierRequisition(req.id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                            title="Delete Requisition"
+                            onClick={() => {
+                              if (confirm(`Delete requisition ${req.id}?`)) deleteSupplierRequisition(req.id);
+                            }}
+                            aria-label={`Delete requisition ${req.id}`}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
                       </td>
@@ -618,141 +664,40 @@ export const SuppliersView: React.FC = () => {
         </div>
       )}
 
-      {/* SUB-TAB 3: BULK ENTRIES & PURCHASE ORDERS */}
+      {/* STOCK RECEIVED, BY ORDER NO. */}
       {activeSubTab === 'purchase_orders' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6">
-          <div className="flex justify-between items-center border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <Package className="w-5 h-5 text-blue-600" />
-                Bulk Product Entry & Purchase Orders Audit
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Audit history of all bulk product stock entries received from suppliers.
-              </p>
-            </div>
-
-            <button
-              onClick={() => handleOpenBulkEntry()}
-              className="px-3.5 py-1.5 bg-teal-600 text-white font-bold text-xs rounded-xl hover:bg-teal-700 transition flex items-center gap-1.5"
-            >
-              <PackagePlus className="w-4 h-4" /> Bulk Entry
-            </button>
-          </div>
-
-          <div className="overflow-x-auto border border-slate-200 rounded-xl">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead className="bg-slate-100 font-bold text-slate-700 border-b">
-                <tr>
-                  <th className="p-3">PO Number</th>
-                  <th className="p-3">Distributor Supplier</th>
-                  <th className="p-3">Date</th>
-                  <th className="p-3 text-center">Received Items</th>
-                  <th className="p-3 text-right">Total Cost</th>
-                  <th className="p-3 text-right">Paid Amount</th>
-                  <th className="p-3 text-center">Payment Status</th>
-                  <th className="p-3 text-center">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 font-mono">
-                {filteredPOs.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="p-6 text-center text-slate-500 font-sans text-xs">
-                      No bulk product entries recorded yet. Click "Bulk Entry" above to add products.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredPOs.map((po) => {
-                    const due = Math.max(0, po.totalCost - po.paidAmount);
-
-                    return (
-                      <tr key={po.id} className="hover:bg-slate-50 transition">
-                        <td className="p-3 font-sans">
-                          <span className="font-black text-slate-900 block font-mono">#{po.id}</span>
-                          <span className="text-[10px] text-slate-500 font-bold uppercase">
-                            {po.business === 'amanot_electronics' ? 'Electronics' : 'Enterprise'}
-                          </span>
-                        </td>
-                        <td className="p-3 font-sans font-bold text-slate-800">{po.supplierName}</td>
-                        <td className="p-3 text-slate-600">{po.createdAt}</td>
-                        <td className="p-3 text-center font-sans font-bold">
-                          <span className="px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-md">
-                            {po.items.length} Product(s)
-                          </span>
-                        </td>
-                        <td className="p-3 text-right font-black text-slate-900">৳{po.totalCost.toLocaleString()}</td>
-                        <td className="p-3 text-right font-bold text-emerald-600">৳{po.paidAmount.toLocaleString()}</td>
-                        <td className="p-3 text-center font-sans font-bold">
-                          <div className="flex flex-col items-center gap-1">
-                            <span className={`px-2 py-0.5 rounded text-[10px] ${
-                              po.paymentStatus === 'paid'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : po.paymentStatus === 'partial'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-rose-100 text-rose-800'
-                            }`}>
-                              {po.paymentStatus.toUpperCase()} {due > 0 && `(Due: ৳${due.toLocaleString()})`}
-                            </span>
-
-                            {due > 0 && (
-                              <button
-                                onClick={() => handleOpenPayPODueModal(po)}
-                                className="px-2 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-[10px] font-extrabold flex items-center gap-1 shadow-sm transition"
-                                title="Pay remaining PO due balance from bank account"
-                              >
-                                <DollarSign className="w-3 h-3" /> Pay Due
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                        <td className="p-3 text-center font-sans">
-                          <button
-                            onClick={() => deletePurchaseOrder(po.id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                            title="Delete Purchase Entry"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <StockOrdersPanel
+          purchaseOrders={filteredPOs}
+          suppliers={visibleSuppliers}
+          supplierFilter={orderSupplierFilter}
+          onSupplierFilterChange={setOrderSupplierFilter}
+          onReceive={() => handleOpenBulkEntry()}
+          onPayDue={handleOpenPayPODueModal}
+          onDelete={(po) => {
+            if (confirm(`Delete stock entry ${po.id}${po.orderNo ? ` (order ${po.orderNo})` : ''}? Stock already added is not removed.`)) {
+              deletePurchaseOrder(po.id);
+            }
+          }}
+        />
       )}
 
       {/* SUB-TAB 4: SUPPLIER PAYMENTS & DATE TRACKING */}
       {activeSubTab === 'supplier_payments' && (
         <div className="space-y-6">
-          {/* Summary Metric Cards */}
-          <div className="kpi-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-gradient-to-br from-indigo-600 to-purple-700 text-white p-5 rounded-2xl shadow-sm">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-100 block">Total Supplier Payments</span>
-              <p className="text-2xl font-black font-mono mt-2">৳{paymentMetrics.total.toLocaleString()}</p>
-              <p className="text-[10px] text-indigo-100 mt-1">Filtered supplier disbursements</p>
-            </div>
-
-            <div className="bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-5 rounded-2xl shadow-sm">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-100 block">Paid via Cash</span>
-              <p className="text-2xl font-black font-mono mt-2">৳{paymentMetrics.cash.toLocaleString()}</p>
-              <p className="text-[10px] text-emerald-100 mt-1">Disbursed from shop cash drawers</p>
-            </div>
-
-            <div className="bg-gradient-to-br from-blue-600 to-indigo-700 text-white p-5 rounded-2xl shadow-sm">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-blue-100 block">Paid via Bank / MFS</span>
-              <p className="text-2xl font-black font-mono mt-2">৳{paymentMetrics.bankMfs.toLocaleString()}</p>
-              <p className="text-[10px] text-blue-100 mt-1">Digital transfers & bank accounts</p>
-            </div>
-
-            <div className="bg-amber-500 text-slate-950 p-5 rounded-2xl shadow-sm border border-amber-400">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-950 block">Pending Cheques</span>
-              <p className="text-2xl font-black font-mono mt-2">৳{paymentMetrics.pendingChequeVal.toLocaleString()}</p>
-              <p className="text-[10px] text-amber-950 font-bold mt-1">{paymentMetrics.pendingChequeCount} cheque(s) awaiting clearance</p>
-            </div>
-          </div>
+          <dl className="bg-white border border-slate-200 rounded-2xl grid grid-cols-2 lg:grid-cols-4 lg:divide-x divide-slate-200 max-lg:[&>*:nth-child(-n+2)]:border-b [&>*:nth-child(odd)]:max-lg:border-r">
+            {[
+              { label: 'Paid to suppliers', value: paymentMetrics.total, note: `${filteredSupplierPayments.length} payments` },
+              { label: 'Cash', value: paymentMetrics.cash, note: 'From cash drawers' },
+              { label: 'Bank and MFS', value: paymentMetrics.bankMfs, note: 'Transfers and wallets' },
+              { label: 'Cheques not cleared', value: paymentMetrics.pendingChequeVal, note: `${paymentMetrics.pendingChequeCount} pending` }
+            ].map((m) => (
+              <div key={m.label} className="px-5 py-4">
+                <dt className="text-xs text-slate-500">{m.label}</dt>
+                <dd className="mt-1 text-xl font-semibold text-slate-900 tabular-nums">৳{Math.round(m.value).toLocaleString('en-IN')}</dd>
+                <dd className="text-xs text-slate-500 mt-0.5">{m.note}</dd>
+              </div>
+            ))}
+          </dl>
 
           {/* Comprehensive Date & Filter Bar */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-4">

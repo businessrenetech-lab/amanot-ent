@@ -181,7 +181,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className={`hidden lg:flex flex-col shrink-0 select-none bg-white border-r border-[#E6E7EA] sticky top-14 h-[calc(100vh-3.5rem)] transition-[width] duration-200 ${
+      className={`hidden lg:flex flex-col shrink-0 select-none bg-white border-r border-[#E6E7EA] sticky top-14 h-[calc(100*var(--zvh)-3.5rem)] transition-[width] duration-200 ${
         collapsed ? 'w-[68px]' : 'w-60'
       }`}
     >

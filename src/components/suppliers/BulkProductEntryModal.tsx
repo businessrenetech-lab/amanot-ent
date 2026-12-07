@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
-import { RequisitionItem, BusinessType, SupplierRequisition } from '../../types';
+import { RequisitionItem, BusinessType, SupplierRequisition, PurchaseAttachment } from '../../types';
+import { prepareChallan } from '../../utils/attachments';
 import {
   PackagePlus,
   X,
@@ -12,7 +13,9 @@ import {
   ArrowRightLeft,
   FileCheck,
   DollarSign,
-  Landmark
+  Landmark,
+  Paperclip,
+  Loader2
 } from 'lucide-react';
 
 interface Props {
@@ -38,6 +41,7 @@ export const BulkProductEntryModal: React.FC<Props> = ({
     categories,
     addCategory,
     accounts,
+    purchaseOrders,
     processBulkProductEntry
   } = useApp();
 
@@ -59,6 +63,10 @@ export const BulkProductEntryModal: React.FC<Props> = ({
   const [accountId, setAccountId] = useState<string>(accounts[0]?.id || '');
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'bank' | 'mfs' | 'cheque'>('cash');
   const [notes, setNotes] = useState('');
+  const [orderNo, setOrderNo] = useState('');
+  const [challan, setChallan] = useState<PurchaseAttachment | null>(null);
+  const [challanBusy, setChallanBusy] = useState(false);
+  const [formError, setFormError] = useState('');
 
   const [items, setItems] = useState<RequisitionItem[]>([
     {
@@ -230,8 +238,18 @@ export const BulkProductEntryModal: React.FC<Props> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (items.length === 0 || !supplierId) return;
+    if (!orderNo.trim()) {
+      setFormError('Enter the order number this stock arrived against.');
+      return;
+    }
+    if (challanBusy) {
+      setFormError('Wait for the challan copy to finish uploading.');
+      return;
+    }
 
     processBulkProductEntry({
+      orderNo: orderNo.trim(),
+      challan: challan || undefined,
       business,
       supplierId,
       items,
@@ -247,7 +265,7 @@ export const BulkProductEntryModal: React.FC<Props> = ({
 
   return (
     <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3 md:p-6 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full p-6 border border-slate-200 animate-in zoom-in-95 my-auto max-h-[92vh] flex flex-col">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full p-6 border border-slate-200 animate-in zoom-in-95 my-auto max-h-[calc(92*var(--zvh))] flex flex-col">
         
         {/* Header */}
         <div className="flex justify-between items-start border-b pb-4 shrink-0">
@@ -258,10 +276,10 @@ export const BulkProductEntryModal: React.FC<Props> = ({
               </span>
               <div>
                 <h2 className="text-xl font-black text-slate-900 tracking-tight">
-                  Bulk Product Entry & Stock Receiving from Supplier
+                  Receive stock
                 </h2>
                 <p className="text-xs text-slate-500 font-medium mt-0.5">
-                  Batch add multiple products into inventory from supplier shipment, update cost/selling rates, & record supplier ledger.
+                  Every delivery is filed under the supplier's order number. Stock, prices and the supplier balance update when you save.
                 </p>
               </div>
             </div>
@@ -342,16 +360,88 @@ export const BulkProductEntryModal: React.FC<Props> = ({
 
             <div>
               <label className="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">
-                Shipment / Invoice Notes
+                Notes (optional)
               </label>
               <input
                 type="text"
-                placeholder="e.g. Challan #8821, Freight via Sundarban Courier"
+                placeholder="e.g. Freight via Sundarban Courier"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 className="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs font-medium text-slate-800"
               />
             </div>
+          </div>
+
+          {/* Order number + challan copy: every stock entry is filed under an order no. */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-xl border border-[#2E3192]/25 bg-[#F5F6FF]">
+            <div>
+              <label htmlFor="bpe-order-no" className="text-xs font-semibold text-[#16181D] block mb-1">
+                Order no. <span className="text-rose-600">*</span>
+              </label>
+              <input
+                id="bpe-order-no"
+                type="text"
+                required
+                placeholder="e.g. HBL-ORD-2026-0142"
+                value={orderNo}
+                onChange={(e) => {
+                  setOrderNo(e.target.value);
+                  setFormError('');
+                }}
+                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold text-slate-900"
+              />
+              {(() => {
+                const key = orderNo.trim().toLowerCase();
+                if (!key) return <p className="text-[11px] text-[#6B7280] mt-1">The supplier's order or challan number. You can search by it later.</p>;
+                const earlier = purchaseOrders.filter((po) => (po.orderNo || '').trim().toLowerCase() === key);
+                if (!earlier.length) return <p className="text-[11px] text-[#6B7280] mt-1">New order number.</p>;
+                const units = earlier.reduce((t, po) => t + po.items.reduce((u, i) => u + i.quantity, 0), 0);
+                return (
+                  <p className="text-[11px] text-amber-700 mt-1">
+                    {units} unit(s) already received against this order in {earlier.length} entr{earlier.length === 1 ? 'y' : 'ies'}. This delivery will be added to it.
+                  </p>
+                );
+              })()}
+            </div>
+            <div>
+              <span className="text-xs font-semibold text-[#16181D] block mb-1">Challan copy (optional)</span>
+              {challan ? (
+                <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2">
+                  <Paperclip className="w-4 h-4 text-[#2E3192] shrink-0" />
+                  <span className="text-sm text-slate-800 truncate flex-1">{challan.name}</span>
+                  <span className="text-[11px] text-[#6B7280] shrink-0">{Math.max(1, Math.round(challan.size / 1024))} KB</span>
+                  <button type="button" onClick={() => setChallan(null)} className="text-xs font-semibold text-rose-600 hover:underline shrink-0">
+                    Remove
+                  </button>
+                </div>
+              ) : (
+                <label className="flex items-center justify-center gap-2 bg-white border border-dashed border-slate-400 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 cursor-pointer hover:border-[#2E3192] hover:text-[#2E3192]">
+                  {challanBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
+                  {challanBusy ? 'Uploading…' : 'Upload a photo or PDF'}
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    className="sr-only"
+                    disabled={challanBusy}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      setChallanBusy(true);
+                      setFormError('');
+                      try {
+                        setChallan(await prepareChallan(file));
+                      } catch (err) {
+                        setFormError(err instanceof Error ? err.message : 'Could not read that file.');
+                      } finally {
+                        setChallanBusy(false);
+                      }
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+            {formError && <p className="sm:col-span-2 text-sm font-medium text-rose-700">{formError}</p>}
           </div>
 
           {/* Item Table Builder */}
@@ -726,7 +816,7 @@ export const BulkProductEntryModal: React.FC<Props> = ({
                 type="submit"
                 className="flex items-center gap-2 px-6 py-2.5 bg-teal-500 hover:bg-teal-400 text-slate-950 font-black text-xs rounded-xl shadow-lg transition"
               >
-                <Save className="w-4 h-4" /> Save & Receive Bulk Products to Inventory
+                <Save className="w-4 h-4" /> Receive stock against order
               </button>
             </div>
           </div>

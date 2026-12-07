@@ -61,6 +61,7 @@ export const OnlineReceiptView: React.FC<{ invoiceId: string; onBack?: () => voi
               <p className="font-bold text-slate-900">{invoice.customerName}</p>
               <p className="text-slate-600 text-xs mt-0.5">Phone: {invoice.customerPhone}</p>
               <p className="text-slate-600 text-xs mt-0.5">{invoice.customerAddress || 'Dhaka'}</p>
+              {invoice.srName && <p className="text-slate-600 text-xs mt-0.5">SR: {invoice.srName}</p>}
             </div>
             <div>
               <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">STORE OUTLET</p>

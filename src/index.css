@@ -255,3 +255,23 @@ html {
       [class~='text-teal-100'], [class~='text-rose-100'], [class~='text-rose-200'], [class~='text-amber-200'], [class~='text-slate-500']) {
   color: #6b7280;
 }
+
+/* ---------------------------------------------------------------------------
+   Laptop fit. At 100% browser zoom the admin was sized for big monitors, so on
+   laptop screens it only fitted at 80–90%. Scale the admin (not the public
+   site) to match. Screen-height sizes use --zvh, which cancels the scale, so
+   full-height panels still reach the bottom of the window.
+   --------------------------------------------------------------------------- */
+:root {
+  --admin-zoom: 1;
+  --zvh: calc(1vh / var(--admin-zoom));
+}
+@media screen and (min-width: 1024px) and (max-width: 1599px), screen and (min-width: 1024px) and (max-height: 899px) {
+  :root { --admin-zoom: 0.85; }
+}
+@media screen and (min-width: 1024px) and (max-width: 1399px), screen and (min-width: 1024px) and (max-height: 799px) {
+  :root { --admin-zoom: 0.8; }
+}
+.admin-shell {
+  zoom: var(--admin-zoom);
+}

@@ -119,6 +119,7 @@ export const POSView: React.FC = () => {
   const [spDiscountMode, setSpDiscountMode] = useState<'amount' | 'percent'>('amount');
   const [spDiscountInput, setSpDiscountInput] = useState<number>(0);
   const [referralName, setReferralName] = useState<string>('');
+  const [srName, setSrName] = useState<string>('');
   const [paidAmount, setPaidAmount] = useState<number>(0);
   const [isCustomPaid, setIsCustomPaid] = useState<boolean>(false);
   const [isInstallment, setIsInstallment] = useState<boolean>(false);
@@ -154,6 +155,7 @@ export const POSView: React.FC = () => {
           : loadedSp
       );
       setReferralName(editingSaleInvoice.referralName || '');
+      setSrName(editingSaleInvoice.srName || '');
       setPaidAmount(editingSaleInvoice.paidAmount || 0);
       setIsCustomPaid(true);
       setPaymentMode(editingSaleInvoice.paymentMode === 'bkash_nagad' ? 'bkash' : editingSaleInvoice.paymentMode || 'cash');
@@ -249,6 +251,7 @@ export const POSView: React.FC = () => {
     setShowSpDiscount(false);
     setSpDiscountInput(0);
     setReferralName('');
+    setSrName('');
     setPaidAmount(0);
     setIsCustomPaid(false);
     setIsInstallment(false);
@@ -651,6 +654,11 @@ export const POSView: React.FC = () => {
       : splitPayload
       ? accounts.find((a) => a.id === primaryTender!.accountId)
       : resolvePaymentAccount(accounts, effectivePaymentMode, determinedBusiness, selectedAccountId);
+    const srList = settings.salesReps || [];
+    if (!isDraftSave && srList.length > 0 && !srName) {
+      showToast('Choose the SR (sales representative) for this sale.');
+      return;
+    }
     if (!isDraftSave && !targetAccount) {
       showToast(`Add an active ${effectivePaymentMode.replace('_', ' ')} account before completing this sale.`);
       return;
@@ -697,6 +705,7 @@ export const POSView: React.FC = () => {
         specialDiscountRate:
           specialDiscountAmount > 0 && spDiscountMode === 'percent' ? spDiscountInput : undefined,
         referralName: specialDiscountAmount > 0 ? referralName.trim() || undefined : undefined,
+        srName: srName || undefined,
         taxAmount: 0,
         paidAmount: isDraftSave ? 0 : effectivePaidAmount,
         paymentMode: effectivePaymentMode,
@@ -726,6 +735,7 @@ export const POSView: React.FC = () => {
         specialDiscountRate:
           specialDiscountAmount > 0 && spDiscountMode === 'percent' ? spDiscountInput : undefined,
         referralName: specialDiscountAmount > 0 ? referralName.trim() || undefined : undefined,
+        srName: srName || undefined,
         taxAmount: 0,
         paidAmount: isDraftSave ? 0 : effectivePaidAmount,
         paymentMode: effectivePaymentMode,
@@ -759,6 +769,7 @@ export const POSView: React.FC = () => {
     setShowSpDiscount(false);
     setSpDiscountInput(0);
     setReferralName('');
+    setSrName('');
     setPaidAmount(0);
     setIsCustomPaid(false);
     setDownPayment(0);
@@ -838,7 +849,7 @@ export const POSView: React.FC = () => {
       className={
         isMaximized
           ? 'fixed inset-0 z-50 bg-[#F6F7F9] text-[#16181D] p-3 sm:p-4 overflow-hidden flex flex-col gap-3 font-sans'
-          : 'flex flex-col gap-3 font-sans h-[calc(100dvh-9.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[440px] lg:h-[calc(100vh-5.5rem)] lg:min-h-[600px] overflow-hidden'
+          : 'flex flex-col gap-3 font-sans h-[calc(100dvh-9.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] min-h-[440px] lg:h-[calc(100*var(--zvh)-5.5rem)] lg:min-h-[600px] overflow-hidden'
       }
     >
       {/* Maximized Fullscreen Top Bar Header */}
@@ -1353,6 +1364,27 @@ export const POSView: React.FC = () => {
                   className="w-full pl-7 pr-2 py-1 border border-slate-300 rounded-lg text-xs font-bold text-slate-900 bg-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
+              <div className="flex items-center gap-1.5">
+                <label htmlFor="pos-sr" className="text-[11px] font-bold text-slate-600 shrink-0 w-7">
+                  SR
+                </label>
+                <select
+                  id="pos-sr"
+                  value={srName}
+                  onChange={(e) => setSrName(e.target.value)}
+                  className={`flex-1 min-w-0 px-2 py-1 border rounded-lg text-xs font-bold bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 ${
+                    !srName && (settings.salesReps || []).length > 0 ? 'border-amber-400 text-slate-500' : 'border-slate-300 text-slate-900'
+                  }`}
+                >
+                  <option value="">{(settings.salesReps || []).length ? 'Choose sales representative' : 'No SRs yet (add in Settings)'}</option>
+                  {srName && !(settings.salesReps || []).includes(srName) && <option value={srName}>{srName}</option>}
+                  {(settings.salesReps || []).map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             {/* Payment + Totals */}
@@ -1626,6 +1658,7 @@ export const POSView: React.FC = () => {
                           setShowSpDiscount(false);
                           setSpDiscountInput(0);
                           setReferralName('');
+    setSrName('');
                         }}
                         className="text-violet-400 hover:text-rose-600 transition"
                         title="Remove special discount"
@@ -1816,7 +1849,7 @@ export const POSView: React.FC = () => {
       {/* Saved Drafts Modal */}
       {showDraftsModal && (
         <div className="modal-overlay fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-xl w-full max-h-[calc(85*var(--zvh))] flex flex-col overflow-hidden shadow-2xl">
             <div className="px-5 py-4 bg-white text-[#16181D] flex items-center justify-between border-b border-[#E6E7EA]">
               <div className="flex items-center gap-2">
                 <Clock className="w-5 h-5 text-amber-400" />

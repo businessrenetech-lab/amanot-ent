@@ -111,7 +111,7 @@ export const EditProductModal: React.FC<EditProductModalProps> = ({
   const [costPrice, setCostPrice] = useState(50000);
   const [retailPrice, setRetailPrice] = useState(62000);
   const [wholesalePrice, setWholesalePrice] = useState(57000);
-  const [stockQty, setStockQty] = useState(10);
+  const [stockQty, setStockQty] = useState(0);
   const [minStockAlert, setMinStockAlert] = useState(3);
   const [unit, setUnit] = useState('Pcs');
   const [warranty, setWarranty] = useState('10 Years Compressor, 1 Year Spare Parts');
@@ -274,7 +274,8 @@ export const EditProductModal: React.FC<EditProductModalProps> = ({
       costPrice: Number(costPrice) || 0,
       retailPrice: Number(retailPrice) || 0,
       wholesalePrice: Number(wholesalePrice) || 0,
-      stockQty: Number(stockQty) || 0,
+      // Stock only changes through stock entries (order no.) or logged adjustments.
+      stockQty: isEditing && product ? product.stockQty : 0,
       minStockAlert: Number(minStockAlert) || 1,
       unit,
       warranty,
@@ -308,7 +309,7 @@ export const EditProductModal: React.FC<EditProductModalProps> = ({
 
   return (
     <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-white rounded-3xl shadow-2xl max-w-3xl w-full border border-slate-200 my-auto overflow-hidden animate-in zoom-in-95 max-h-[92vh] flex flex-col">
+      <div className="bg-white rounded-3xl shadow-2xl max-w-3xl w-full border border-slate-200 my-auto overflow-hidden animate-in zoom-in-95 max-h-[calc(92*var(--zvh))] flex flex-col">
         
         {/* Header */}
         <div className="p-5 bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white flex items-center justify-between">
@@ -956,14 +957,9 @@ export const EditProductModal: React.FC<EditProductModalProps> = ({
 
                 <div className="grid grid-cols-3 gap-3">
                   <div>
-                    <label className="text-slate-700 font-bold block mb-1">Current Stock Qty</label>
-                    <input
-                      type="number"
-                      required
-                      value={stockQty}
-                      onChange={(e) => setStockQty(Number(e.target.value))}
-                      className="w-full px-3 py-2 border rounded-xl font-mono font-bold text-sm"
-                    />
+                    <span className="text-slate-700 font-bold block mb-1">Current stock</span>
+                    <p className="w-full px-3 py-2 border rounded-xl bg-white font-mono font-bold text-sm">{isEditing ? stockQty : 0}</p>
+                    <p className="text-[11px] text-slate-500 mt-1">Add stock with Receive stock, against an order no.</p>
                   </div>
 
                   <div>

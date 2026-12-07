@@ -187,3 +187,12 @@ curl http://localhost:8000/api/state -H "Authorization: Bearer $TOKEN"
 # public catalogue (no auth)
 curl http://localhost:8000/api/public/catalog
 ```
+
+## Attachments (challan copies)
+
+| Method | Path | Auth | Body / Response |
+|---|---|---|---|
+| POST | `/api/attachments` | Bearer | `{ name, mime, dataBase64 }` → `{ ok, id, name, mime, size }`. Types: JPEG, PNG, WebP, PDF; max 8 MB. |
+| GET | `/api/attachments/:id` | Bearer | The file bytes with its content type. |
+
+The `attachments` table is created automatically on first use (also in `server/schema.sql`); no manual migration is needed. A purchase order stores only `challan: { id, name, mime, size }`, plus `orderNo` and `receivedBy`.

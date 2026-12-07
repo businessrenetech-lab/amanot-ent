@@ -52,6 +52,7 @@ import {
   InstallmentPlan,
   SMSLog,
   PurchaseOrder,
+  PurchaseAttachment,
   SupplierRequisition,
   RequisitionItem,
   StockAdjustment,
@@ -193,6 +194,7 @@ interface AppContextType {
     specialDiscountMode?: 'amount' | 'percent';
     specialDiscountRate?: number;
     referralName?: string;
+    srName?: string;
     taxAmount: number;
     paidAmount: number;
     paymentMode: PaymentMode;
@@ -230,6 +232,7 @@ interface AppContextType {
       specialDiscountMode?: 'amount' | 'percent';
       specialDiscountRate?: number;
       referralName?: string;
+      srName?: string;
       taxAmount: number;
       paidAmount: number;
       paymentMode: PaymentMode;
@@ -310,7 +313,11 @@ interface AppContextType {
     requisitionId?: string;
     accountId?: string;
     paymentMethod?: 'cash' | 'bank' | 'mfs' | 'cheque';
-  }) => void;
+    orderNo: string;
+    challan?: PurchaseAttachment;
+  }) => PurchaseOrder;
+  /** Super admin: clear all transactions and customers, set stock and balances to 0. Products stay. */
+  startFresh: () => void;
   updatePurchaseOrder: (id: string, updated: Partial<PurchaseOrder>) => void;
   deletePurchaseOrder: (id: string) => void;
 
@@ -1331,6 +1338,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     specialDiscountMode?: 'amount' | 'percent';
     specialDiscountRate?: number;
     referralName?: string;
+    srName?: string;
     taxAmount: number;
     paidAmount: number;
     paymentMode: PaymentMode;
@@ -1486,6 +1494,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       specialDiscountMode: saleData.specialDiscountMode,
       specialDiscountRate: saleData.specialDiscountRate,
       referralName: saleData.referralName,
+      srName: saleData.srName?.trim() || undefined,
       taxAmount: saleData.taxAmount,
       installationFeeTotal,
       grandTotal,
@@ -1616,6 +1625,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       specialDiscountMode?: 'amount' | 'percent';
       specialDiscountRate?: number;
       referralName?: string;
+      srName?: string;
       taxAmount: number;
       paidAmount: number;
       paymentMode: PaymentMode;
@@ -1728,6 +1738,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       specialDiscountMode: saleData.specialDiscountMode,
       specialDiscountRate: saleData.specialDiscountRate,
       referralName: saleData.referralName,
+      srName: saleData.srName?.trim() || undefined,
       taxAmount: saleData.taxAmount,
       installationFeeTotal,
       grandTotal,
@@ -2286,8 +2297,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     requisitionId?: string;
     accountId?: string;
     paymentMethod?: 'cash' | 'bank' | 'mfs' | 'cheque';
-  }) => {
+    orderNo: string;
+    challan?: PurchaseAttachment;
+  }): PurchaseOrder => {
     const supp = suppliers.find((s) => s.id === data.supplierId);
+    // Reuse the spelling of an earlier delivery under the same order (case-insensitive).
+    const typedOrderNo = data.orderNo.trim();
+    const orderNo =
+      purchaseOrders.find((po) => po.orderNo && po.orderNo.trim().toLowerCase() === typedOrderNo.toLowerCase())?.orderNo?.trim() ||
+      typedOrderNo;
     let grandTotalCost = 0;
     const poItems: PurchaseOrder['items'] = [];
 
@@ -2385,7 +2403,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : 'Bulk Product Entry from Supplier'),
       requisitionId: data.requisitionId,
       accountId: targetAccId,
-      accountName: targetAccName
+      accountName: targetAccName,
+      orderNo,
+      challan: data.challan,
+      receivedBy: currentUser?.name
     };
 
     setPurchaseOrders((prev) => [newPO, ...prev]);
@@ -2433,9 +2454,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
 
-    showToast(
-      `Bulk Product Entry complete! PO #${newPOId} created & inventory updated with ${data.items.length} product(s).`
-    );
+    showToast(`Stock received against order ${orderNo}: ${data.items.reduce((t, i) => t + i.quantity, 0)} unit(s) added.`);
+    return newPO;
+  };
+
+  const startFresh = () => {
+    setProducts((prev) => prev.map((p) => ({ ...p, stockQty: 0 })));
+    setCustomers([]);
+    setSales([]);
+    setInstallmentPlans([]);
+    setQuotations([]);
+    setSupplierRequisitions([]);
+    setPurchaseOrders([]);
+    setExpenses([]);
+    setSmsLogs([]);
+    setStockAdjustments([]);
+    setDamageLogs([]);
+    setSupplierReturns([]);
+    setCustomerReturns([]);
+    setAccountTransfers([]);
+    setSupplierPayments([]);
+    setLedgerEntries([]);
+    setSuppliers((prev) => prev.map((s) => ({ ...s, balance: 0 })));
+    setAccounts((prev) => prev.map((a) => ({ ...a, openingBalance: 0, currentBalance: 0 })));
+    setActiveReceiptInvoice(null);
+    showToast('Fresh start done. Products kept with stock at 0; all records cleared.');
   };
 
   const updatePurchaseOrder = (id: string, updatedFields: Partial<PurchaseOrder>) => {
@@ -2871,6 +2914,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         purchaseOrders,
         addPurchaseOrder,
         processBulkProductEntry,
+        startFresh,
         updatePurchaseOrder,
         deletePurchaseOrder,
         expenses,

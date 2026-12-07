@@ -72,6 +72,7 @@ export const GlobalReportsView: React.FC = () => {
     | 'stocks'
     | 'category_sales'
     | 'referral_sales'
+    | 'sr_sales'
     | 'wholesale_sales'
     | 'statement'
   >('profit_loss');
@@ -446,6 +447,22 @@ export const GlobalReportsView: React.FC = () => {
     });
     return Object.values(map).sort((a, b) => b.payout - a.payout);
   }, [referralSales]);
+
+  /** Sales credited to each SR (sales representative) in the period. */
+  const salesBySr = useMemo(() => {
+    const map: Record<string, { name: string; invoices: number; units: number; gross: number; net: number; collected: number }> = {};
+    filteredSales.forEach((s) => {
+      const name = s.srName?.trim() || 'No SR chosen';
+      if (!map[name]) map[name] = { name, invoices: 0, units: 0, gross: 0, net: 0, collected: 0 };
+      const r = map[name];
+      r.invoices += 1;
+      r.units += s.items.reduce((t, i) => t + i.quantity, 0);
+      r.gross += s.grandTotal;
+      r.net += s.grandTotal - (s.specialDiscount || 0) - (s.returnedAmount || 0);
+      r.collected += s.paidAmount || 0;
+    });
+    return Object.values(map).sort((a, b) => b.net - a.net);
+  }, [filteredSales]);
 
   const periodEmiCollectionTotal = useMemo(() => {
     return filteredInstallmentCollections.reduce((sum, item) => sum + item.amountPaid, 0);
@@ -859,6 +876,23 @@ export const GlobalReportsView: React.FC = () => {
         ],
         fileName: `Amanot_Profit_Loss_${businessScope}_${todayStr}.pdf`
       });
+    } else if (selectedReportType === 'sr_sales') {
+      generateBrandedReportPDF({
+        title: 'Sales by SR (Sales Representative)',
+        subtitle: `Scope: ${scopeName}`,
+        businessScope,
+        dateFilterText: periodText,
+        generatedBy: currentUser.name,
+        settings,
+        summaryMetrics: [
+          { label: 'SRs', value: String(salesBySr.filter((r) => r.name !== 'No SR chosen').length) },
+          { label: 'Invoices', value: String(salesBySr.reduce((t, r) => t + r.invoices, 0)) },
+          { label: 'Net Sales', value: `BDT ${salesBySr.reduce((t, r) => t + r.net, 0).toLocaleString()}` }
+        ],
+        tableHeaders: ['SR', 'Invoices', 'Units', 'Net Sales (BDT)', 'Collected (BDT)'],
+        tableData: salesBySr.map((r) => [r.name, String(r.invoices), String(r.units), r.net.toLocaleString(), r.collected.toLocaleString()]),
+        fileName: `Amanot_Sales_by_SR_${businessScope}_${todayStr}.pdf`
+      });
     } else if (selectedReportType === 'customer_returns') {
       generateBrandedReportPDF({
         title: 'Customer Sales Returns & Refunds Log Report',
@@ -1252,7 +1286,8 @@ export const GlobalReportsView: React.FC = () => {
                 { id: 'stocks', label: '12. Inventory Stock Valuation' },
                 { id: 'referral_sales', label: '13. Referral (SP Discount) Sales' },
                 { id: 'wholesale_sales', label: '14. Wholesale Sales & Buyer Dues' },
-                { id: 'statement', label: '15. Consolidated Statement (All-in-One)' }
+                { id: 'statement', label: '15. Consolidated Statement (All-in-One)' },
+                { id: 'sr_sales', label: '16. Sales by SR (Sales Representative)' }
               ].map((mod) => (
                 <option key={mod.id} value={mod.id} className="bg-white text-slate-800 font-semibold">
                   {mod.label}
@@ -2769,6 +2804,67 @@ export const GlobalReportsView: React.FC = () => {
             periodLabel={dateMode.replace('_', ' ').toUpperCase()}
             accent="purple"
           />
+        </div>
+      )}
+
+      {/* 16. SALES BY SR */}
+      {selectedReportType === 'sr_sales' && (
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-5">
+          <div className="border-b pb-3">
+            <h2 className="text-lg font-semibold text-slate-900">Sales by SR</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              How many sales each sales representative made in this period ({dateMode.replace('_', ' ')}). The SR is chosen at the POS and printed on the invoice.
+            </p>
+          </div>
+          {salesBySr.length === 0 ? (
+            <div className="text-center py-10 bg-slate-50 rounded-xl border border-dashed border-slate-300">
+              <p className="text-sm font-semibold text-slate-700">No sales in this period.</p>
+              <p className="text-xs text-slate-500 mt-1">Add SR names in Settings, then choose one for each sale at the POS.</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-left text-sm border-collapse">
+                <thead className="bg-slate-50 text-xs font-semibold text-slate-600 border-b">
+                  <tr>
+                    <th className="p-3">SR</th>
+                    <th className="p-3 text-right">Invoices</th>
+                    <th className="p-3 text-right">Units sold</th>
+                    <th className="p-3 text-right">Sales</th>
+                    <th className="p-3 text-right">Net sales</th>
+                    <th className="p-3 text-right">Collected</th>
+                    <th className="p-3 text-right">Share</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {(() => {
+                    const totalNet = salesBySr.reduce((t, r) => t + r.net, 0) || 1;
+                    return salesBySr.map((r) => (
+                      <tr key={r.name} className="hover:bg-slate-50">
+                        <td className={`p-3 font-semibold ${r.name === 'No SR chosen' ? 'text-slate-500 italic' : 'text-slate-900'}`}>{r.name}</td>
+                        <td className="p-3 text-right tabular-nums font-semibold">{r.invoices}</td>
+                        <td className="p-3 text-right tabular-nums">{r.units}</td>
+                        <td className="p-3 text-right tabular-nums">৳{r.gross.toLocaleString()}</td>
+                        <td className="p-3 text-right tabular-nums font-semibold">৳{r.net.toLocaleString()}</td>
+                        <td className="p-3 text-right tabular-nums">৳{r.collected.toLocaleString()}</td>
+                        <td className="p-3 text-right tabular-nums text-slate-600">{Math.round((r.net / totalNet) * 100)}%</td>
+                      </tr>
+                    ));
+                  })()}
+                </tbody>
+                <tfoot className="bg-slate-50 font-semibold border-t">
+                  <tr>
+                    <td className="p-3">Total</td>
+                    <td className="p-3 text-right tabular-nums">{salesBySr.reduce((t, r) => t + r.invoices, 0)}</td>
+                    <td className="p-3 text-right tabular-nums">{salesBySr.reduce((t, r) => t + r.units, 0)}</td>
+                    <td className="p-3 text-right tabular-nums">৳{salesBySr.reduce((t, r) => t + r.gross, 0).toLocaleString()}</td>
+                    <td className="p-3 text-right tabular-nums">৳{salesBySr.reduce((t, r) => t + r.net, 0).toLocaleString()}</td>
+                    <td className="p-3 text-right tabular-nums">৳{salesBySr.reduce((t, r) => t + r.collected, 0).toLocaleString()}</td>
+                    <td className="p-3 text-right">100%</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
         </div>
       )}
 

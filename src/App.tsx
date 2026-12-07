@@ -140,7 +140,7 @@ const AdminApp: React.FC = () => {
   };
 
   return (
-    <div className="admin-shell min-h-screen bg-[#F6F7F9] text-[#16181D] flex flex-col antialiased">
+    <div className="admin-shell min-h-[calc(100*var(--zvh))] bg-[#F6F7F9] text-[#16181D] flex flex-col antialiased">
       <Header onToggleSidebar={toggleSidebar} />
       <div className="flex-1 flex w-full">
         <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} collapsed={collapsed} onToggle={toggleSidebar} />

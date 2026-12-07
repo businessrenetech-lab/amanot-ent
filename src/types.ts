@@ -175,6 +175,8 @@ export interface SaleInvoice {
    * account. Absent/empty means a single-method payment (accountId + paymentMode).
    */
   paymentSplits?: PaymentSplit[];
+  /** Sales representative (SR) credited with this sale; printed on the invoice. */
+  srName?: string;
 }
 
 /** One tender line when an invoice is settled with multiple payment methods. */
@@ -361,6 +363,21 @@ export interface PurchaseOrder {
   requisitionId?: string;
   accountId?: string;
   accountName?: string;
+  /** Supplier's order / challan number this stock arrived against. */
+  orderNo?: string;
+  /** Uploaded challan copy (stored server-side; only the reference lives here). */
+  challan?: PurchaseAttachment;
+  /** Who received the stock. */
+  receivedBy?: string;
+}
+
+/** Reference to a file stored via /api/attachments. `dataUrl` is the offline fallback. */
+export interface PurchaseAttachment {
+  id?: string;
+  name: string;
+  mime: string;
+  size: number;
+  dataUrl?: string;
 }
 
 export interface Expense {
@@ -567,4 +584,6 @@ export interface AppSettings {
   // Tags of bundled product catalogues already merged into this install
   // (e.g. 'haier-hbl-2026-11'), so each import runs once.
   catalogImports?: string[];
+  /** Sales representatives (SR) chosen at the POS and printed on invoices. */
+  salesReps?: string[];
 }

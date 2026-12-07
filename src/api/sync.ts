@@ -235,3 +235,42 @@ export function pushSingleton(key: string, data: unknown): void {
 export function pushMasterList(key: string, data: string[]): void {
   debouncedPut(`ml:${key}`, `/api/master-lists/${key}`, data);
 }
+
+// --- Attachments (challan copies) -------------------------------------------
+export interface UploadedAttachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+}
+
+/** Upload a file (already read as a data URL). Returns null when offline or rejected. */
+export async function uploadAttachment(name: string, dataUrl: string): Promise<UploadedAttachment | null> {
+  if (!API_ENABLED || !getToken()) return null;
+  const m = /^data:([^;]+);base64,(.*)$/.exec(dataUrl);
+  if (!m) return null;
+  try {
+    const res = await fetch(url('/api/attachments'), {
+      method: 'POST',
+      headers: authHeaders(true),
+      body: JSON.stringify({ name, mime: m[1], dataBase64: m[2] }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return { id: data.id, name: data.name, mime: data.mime, size: data.size };
+  } catch {
+    return null;
+  }
+}
+
+/** Fetch an attachment with the login token and return a temporary object URL. */
+export async function openAttachmentUrl(id: string): Promise<string | null> {
+  if (!API_ENABLED || !getToken()) return null;
+  try {
+    const res = await fetch(url(`/api/attachments/${encodeURIComponent(id)}`), { headers: authHeaders() });
+    if (!res.ok) return null;
+    return URL.createObjectURL(await res.blob());
+  } catch {
+    return null;
+  }
+}
