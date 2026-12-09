@@ -59,6 +59,8 @@ export const AuditReportsView: React.FC = () => {
   const isSuperAdmin = currentUser.role === 'super_admin';
 
   const [auditTab, setAuditTab] = useState<AuditTab>('profit_loss');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const catActive = categoryFilter !== 'all' && (auditTab === 'product_sales' || auditTab === 'purchases');
 
   // Business Scope Filter (Combined or Separate Branches)
   const businessScope = activeBusiness; // follows the business switch in the top bar
@@ -203,6 +205,8 @@ export const AuditReportsView: React.FC = () => {
       list = list.filter((p) => auditConfig.allowedBrands.includes(p.brand));
     }
 
+    if (catActive) list = list.filter((p) => (p.category || 'General').toLowerCase() === categoryFilter.toLowerCase());
+
     if (productSearch.trim()) {
       const q = productSearch.toLowerCase();
       list = list.filter(
@@ -223,7 +227,7 @@ export const AuditReportsView: React.FC = () => {
     }
 
     return list;
-  }, [products, auditedSalesList, businessScope, auditConfig, productSearch]);
+  }, [products, auditedSalesList, businessScope, auditConfig, productSearch, catActive, categoryFilter]);
 
   // 3. Audited Purchases List
   const auditedPurchaseOrdersList = useMemo(() => {
@@ -260,8 +264,8 @@ export const AuditReportsView: React.FC = () => {
       );
     }
 
-    return sliced;
-  }, [purchaseOrders, businessScope, dateMode, todayStr, thisMonthPrefix, thisYearPrefix, fromDate, toDate, auditConfig, purchaseSearch]);
+    return catActive ? sliced.filter((po) => po.items.some((it) => (it.category || 'General').toLowerCase() === categoryFilter.toLowerCase())) : sliced;
+  }, [purchaseOrders, businessScope, dateMode, todayStr, thisMonthPrefix, thisYearPrefix, fromDate, toDate, auditConfig, purchaseSearch, catActive, categoryFilter]);
 
   /**
    * Every purchased product line across the audited POs, flattened so the report
@@ -285,8 +289,8 @@ export const AuditReportsView: React.FC = () => {
         costPrice: item.costPrice,
         totalCost: item.totalCost ?? item.quantity * item.costPrice
       }))
-    );
-  }, [auditedPurchaseOrdersList]);
+    ).filter((l) => !catActive || (l.category || 'General').toLowerCase() === categoryFilter.toLowerCase());
+  }, [auditedPurchaseOrdersList, catActive, categoryFilter]);
 
   const auditedPurchaseUnits = useMemo(
     () => auditedPurchaseLineItems.reduce((sum, l) => sum + l.quantity, 0),
@@ -349,7 +353,7 @@ export const AuditReportsView: React.FC = () => {
   const auditNetProfit = auditGrossProfit - auditExpensesTotal;
   const auditPurchasesTotal = auditedPurchaseOrdersList.reduce((acc, po) => acc + po.totalCost, 0);
 
-  const getDateFilterLabel = () => periodText(dateMode, fromDate, toDate);
+  const getDateFilterLabel = () => periodText(dateMode, fromDate, toDate) + (catActive ? `, ${categoryFilter}` : '');
 
   const handleExportTaxExcel = () => {
     const salesData = auditedSalesList.map((s) => ({
@@ -708,6 +712,12 @@ export const AuditReportsView: React.FC = () => {
       ]
     }
   ];
+  const auditCategoryOptions = (() => {
+    const set = new Set<string>();
+    sales.forEach((sale) => (businessScope === 'all' || sale.business === businessScope) && sale.items.forEach((i) => i.category && set.add(i.category.trim())));
+    purchaseOrders.forEach((po) => (businessScope === 'all' || po.business === businessScope) && po.items.forEach((i) => i.category && set.add(i.category.trim())));
+    return [...set].sort((a, b) => a.localeCompare(b));
+  })();
   const auditTitle = auditGroups.flatMap((g) => g.items).find((i) => i.id === auditTab)?.label || 'Audit report';
   const multiplierPct = Math.round((auditConfig.profitMarginMultiplier ?? 0.8) * 100);
   const mainFigures: FigureItem[] = [
@@ -728,6 +738,12 @@ export const AuditReportsView: React.FC = () => {
           { label: 'Products', value: String(auditedProductSalesList.length) },
           { label: 'Units sold', value: total(auditedProductSalesList.map((p) => p.qtySold)).toLocaleString() },
           { label: 'Sales', value: taka(total(auditedProductSalesList.map((p) => p.revenue))) }
+        ]
+      : auditTab === 'purchases' && catActive
+      ? [
+          { label: 'Purchased', value: taka(total(auditedPurchaseLineItems.map((l) => l.totalCost))) },
+          { label: 'Orders', value: String(new Set(auditedPurchaseLineItems.map((l) => l.poId)).size) },
+          { label: 'Units', value: auditedPurchaseUnits.toLocaleString() }
         ]
       : auditTab === 'purchases'
       ? [
@@ -765,7 +781,7 @@ export const AuditReportsView: React.FC = () => {
         <div className="flex-1 min-w-0">
           <ReportHeader
             title={auditTitle}
-            meta={`${periodText(dateMode, fromDate, toDate)}, ${scopeText(businessScope).toLowerCase()}`}
+            meta={`${getDateFilterLabel()}, ${scopeText(businessScope).toLowerCase()}`}
             actions={
               <>
                 <ToolButton kind="print" onClick={handlePrintAll}>
@@ -779,6 +795,16 @@ export const AuditReportsView: React.FC = () => {
           >
             <Segmented label="Period" value={dateMode} options={PERIODS} onChange={(v) => setDateMode(v)} />
             {dateMode === 'custom' && <DateRange from={fromDate} to={toDate} onFrom={setFromDate} onTo={setToDate} />}
+            {(auditTab === 'product_sales' || auditTab === 'purchases') && (
+              <select aria-label="Category" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="rpt-input h-8 px-2.5 text-[13px]">
+                <option value="all">All categories</option>
+                {auditCategoryOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            )}
           </ReportHeader>
 
           <p className="-mt-2 mb-5 text-[12.5px] leading-relaxed" style={{ color: RC.muted }}>

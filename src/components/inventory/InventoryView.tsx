@@ -55,6 +55,7 @@ export const InventoryView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [businessFilter, setBusinessFilter] = useState<'all' | BusinessType>('all');
   const [selectedBrand, setSelectedBrand] = useState('all');
+  const [selectedCategory, setSelectedCategory] = useState('all');
   const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
 
   // Inventory Sub-Tab
@@ -100,6 +101,7 @@ export const InventoryView: React.FC = () => {
 
       if (businessFilter !== 'all' && p.business !== businessFilter) return false;
       if (selectedBrand !== 'all' && p.brand.toLowerCase() !== selectedBrand.toLowerCase()) return false;
+      if (selectedCategory !== 'all' && (p.category || 'Uncategorised').trim().toLowerCase() !== selectedCategory.toLowerCase()) return false;
 
       if (stockFilter === 'low' && !(p.stockQty > 0 && p.stockQty <= p.minStockAlert)) return false;
       if (stockFilter === 'out' && p.stockQty > 0) return false;
@@ -115,7 +117,20 @@ export const InventoryView: React.FC = () => {
       }
       return true;
     });
-  }, [products, activeBusiness, currentUser, businessFilter, selectedBrand, stockFilter, searchQuery]);
+  }, [products, activeBusiness, currentUser, businessFilter, selectedBrand, selectedCategory, stockFilter, searchQuery]);
+
+  // Categories that have products in the current business, with how many each
+  const categoryCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    products.forEach((p) => {
+      if (activeBusiness !== 'all' && p.business !== activeBusiness) return;
+      if (currentUser.assignedBusiness !== 'all' && p.business !== currentUser.assignedBusiness) return;
+      if (businessFilter !== 'all' && p.business !== businessFilter) return;
+      const c = (p.category || 'Uncategorised').trim();
+      m.set(c, (m.get(c) || 0) + 1);
+    });
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [products, activeBusiness, currentUser, businessFilter]);
 
   // Bulk Selection Helpers
   const isAllFilteredSelected = useMemo(() => {
@@ -307,6 +322,21 @@ export const InventoryView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+          {/* Category Filter */}
+          <select
+            aria-label="Category"
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="all">All categories</option>
+            {categoryCounts.map(([c, n]) => (
+              <option key={c} value={c}>
+                {c} ({n})
+              </option>
+            ))}
+          </select>
+
           {/* Brand Filter */}
           <div className="flex items-center gap-2">
             <select

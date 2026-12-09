@@ -60,6 +60,8 @@ import {
   taka
 } from './reportUi';
 
+const CATEGORY_REPORTS = new Set<string>(['product_profit', 'category_sales', 'stocks', 'purchases', 'stock_adjustments', 'customer_returns']);
+
 type ReportType =
   | 'profit_loss'
   | 'customer_returns'
@@ -97,6 +99,10 @@ export const GlobalReportsView: React.FC = () => {
   } = useApp();
 
   const [selectedReportType, setSelectedReportType] = useState<ReportType>('profit_loss');
+  // Category filter: only applies to reports built from products or line items
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const catActive = categoryFilter !== 'all' && CATEGORY_REPORTS.has(selectedReportType);
+  const inCat = (category?: string) => !catActive || (category || 'General').trim().toLowerCase() === categoryFilter.toLowerCase();
 
   const businessScope = activeBusiness; // follows the business switch in the top bar
 
@@ -268,9 +274,9 @@ export const GlobalReportsView: React.FC = () => {
         const matchesProduct = po.items.some((i) => i.productName.toLowerCase().includes(q));
         if (!matchesId && !matchesSupplier && !matchesProduct) return false;
       }
-      return true;
+      return !catActive || po.items.some((it) => inCat(it.category));
     });
-  }, [filteredPurchaseOrders, purchasesStatusFilter, purchasesSearch]);
+  }, [filteredPurchaseOrders, purchasesStatusFilter, purchasesSearch, catActive, categoryFilter]);
 
   /**
    * Every purchased product line across the filtered POs, flattened so the report
@@ -294,8 +300,8 @@ export const GlobalReportsView: React.FC = () => {
         costPrice: item.costPrice,
         totalCost: item.totalCost ?? item.quantity * item.costPrice
       }))
-    );
-  }, [auditedPurchaseOrdersList]);
+    ).filter((l) => inCat(l.category));
+  }, [auditedPurchaseOrdersList, catActive, categoryFilter]);
 
   const purchasedUnitsTotal = useMemo(
     () => purchaseLineItems.reduce((sum, l) => sum + l.quantity, 0),
@@ -303,8 +309,8 @@ export const GlobalReportsView: React.FC = () => {
   );
 
   const filteredProducts = useMemo(() => {
-    return products.filter((p) => (businessScope === 'all' ? true : p.business === businessScope));
-  }, [products, businessScope]);
+    return products.filter((p) => (businessScope === 'all' ? true : p.business === businessScope) && inCat(p.category));
+  }, [products, businessScope, catActive, categoryFilter]);
 
   const filteredCustomerReturns = useMemo(() => {
     return customerReturns.filter((r) => {
@@ -318,9 +324,9 @@ export const GlobalReportsView: React.FC = () => {
         if (fromDate && dateStr < fromDate) return false;
         if (toDate && dateStr > toDate) return false;
       }
-      return true;
+      return !catActive || r.items.some((it) => inCat(it.category));
     });
-  }, [customerReturns, businessScope, dateMode, todayStr, thisMonthPrefix, thisYearPrefix, fromDate, toDate]);
+  }, [customerReturns, businessScope, dateMode, todayStr, thisMonthPrefix, thisYearPrefix, fromDate, toDate, catActive, categoryFilter]);
 
   const totalCustomerReturnsAmount = useMemo(() => {
     return filteredCustomerReturns.reduce((acc, r) => acc + r.totalRefundAmount, 0);
@@ -338,9 +344,9 @@ export const GlobalReportsView: React.FC = () => {
         if (fromDate && dateStr < fromDate) return false;
         if (toDate && dateStr > toDate) return false;
       }
-      return true;
+      return inCat(sa.category);
     });
-  }, [stockAdjustments, businessScope, dateMode, todayStr, thisMonthPrefix, thisYearPrefix, fromDate, toDate]);
+  }, [stockAdjustments, businessScope, dateMode, todayStr, thisMonthPrefix, thisYearPrefix, fromDate, toDate, catActive, categoryFilter]);
 
   const filteredDamageLogs = useMemo(() => {
     return (damageLogs || []).filter((dl) => {
@@ -354,9 +360,9 @@ export const GlobalReportsView: React.FC = () => {
         if (fromDate && dateStr < fromDate) return false;
         if (toDate && dateStr > toDate) return false;
       }
-      return true;
+      return inCat(dl.category);
     });
-  }, [damageLogs, businessScope, dateMode, todayStr, thisMonthPrefix, thisYearPrefix, fromDate, toDate]);
+  }, [damageLogs, businessScope, dateMode, todayStr, thisMonthPrefix, thisYearPrefix, fromDate, toDate, catActive, categoryFilter]);
 
   const totalDamageLossAmount = useMemo(() => {
     return filteredDamageLogs.reduce((acc, dl) => acc + dl.totalLoss, 0);
@@ -603,8 +609,8 @@ export const GlobalReportsView: React.FC = () => {
       };
     });
 
-    return list.sort((a, b) => b.grossRevenue - a.grossRevenue || b.unitsSold - a.unitsSold);
-  }, [filteredProducts, filteredSales]);
+    return list.filter((c) => inCat(c.category)).sort((a, b) => b.grossRevenue - a.grossRevenue || b.unitsSold - a.unitsSold);
+  }, [filteredProducts, filteredSales, catActive, categoryFilter]);
 
   // Product Profitability & Sales Audit List
   const productProfitList = useMemo(() => {
@@ -656,8 +662,8 @@ export const GlobalReportsView: React.FC = () => {
       list = list.filter((p) => p.name.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q) || p.category.toLowerCase().includes(q));
     }
 
-    return list.sort((a, b) => b.rev - a.rev || b.qty - a.qty);
-  }, [filteredProducts, filteredSales, productSearch]);
+    return list.filter((p) => inCat(p.category)).sort((a, b) => b.rev - a.rev || b.qty - a.qty);
+  }, [filteredProducts, filteredSales, productSearch, catActive, categoryFilter]);
 
   const handleExportExcel = () => {
     // 1. Sales Invoices
@@ -852,7 +858,7 @@ export const GlobalReportsView: React.FC = () => {
     XLSX.writeFile(wb, `Audit_Report_${dateMode}_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
-  const getDateFilterLabel = () => periodText(dateMode, fromDate, toDate);
+  const getDateFilterLabel = () => periodText(dateMode, fromDate, toDate) + (catActive ? `, ${categoryFilter}` : '');
 
   const handleExportPDF = () => {
     const money = (n: number) => taka(n);
@@ -1313,8 +1319,16 @@ export const GlobalReportsView: React.FC = () => {
       ]
     }
   ];
+  const categoryOptions = (() => {
+    const set = new Set<string>();
+    products.forEach((p) => (businessScope === 'all' || p.business === businessScope) && p.category && set.add(p.category.trim()));
+    sales.forEach((sale) => (businessScope === 'all' || sale.business === businessScope) && sale.items.forEach((i) => i.category && set.add(i.category.trim())));
+    purchaseOrders.forEach((po) => (businessScope === 'all' || po.business === businessScope) && po.items.forEach((i) => i.category && set.add(i.category.trim())));
+    return [...set].sort((a, b) => a.localeCompare(b));
+  })();
+  const showCategory = CATEGORY_REPORTS.has(selectedReportType);
   const reportTitle = reportGroups.flatMap((g) => g.items).find((i) => i.id === selectedReportType)?.label || 'Report';
-  const periodLabel = periodText(dateMode, fromDate, toDate);
+  const periodLabel = periodText(dateMode, fromDate, toDate) + (catActive ? `, ${categoryFilter}` : '');
   const pct = (part: number, whole: number) => (whole ? `${((part / whole) * 100).toFixed(1)}% of net sales` : undefined);
 
   const figures: FigureItem[] = (() => {
@@ -1400,6 +1414,12 @@ export const GlobalReportsView: React.FC = () => {
           { label: 'Value at retail', value: taka(total(filteredProducts.map((p) => p.stockQty * p.retailPrice))) }
         ];
       case 'purchases':
+        if (catActive)
+          return [
+            { label: 'Orders', value: String(new Set(purchaseLineItems.map((l) => l.poId)).size) },
+            { label: 'Purchased', value: taka(total(purchaseLineItems.map((l) => l.totalCost))) },
+            { label: 'Units', value: total(purchaseLineItems.map((l) => l.quantity)).toLocaleString() }
+          ];
         return [
           { label: 'Orders', value: auditedPurchaseOrdersList.length.toLocaleString() },
           { label: 'Purchased', value: taka(total(auditedPurchaseOrdersList.map((po) => po.totalCost))) },
@@ -1457,7 +1477,7 @@ export const GlobalReportsView: React.FC = () => {
         <div className="flex-1 min-w-0">
           <ReportHeader
             title={reportTitle}
-            meta={`${periodLabel}, ${scopeText(businessScope).toLowerCase()}`}
+            meta={`${periodText(dateMode, fromDate, toDate)}, ${scopeText(businessScope).toLowerCase()}${catActive ? `, ${categoryFilter}` : ''}`}
             actions={
               <>
                 <ToolButton kind="excel" onClick={handleExportExcel}>
@@ -1471,6 +1491,16 @@ export const GlobalReportsView: React.FC = () => {
           >
             <Segmented label="Period" value={dateMode as PeriodMode} options={PERIODS} onChange={(v) => setDateMode(v)} />
             {dateMode === 'custom' && <DateRange from={fromDate} to={toDate} onFrom={setFromDate} onTo={setToDate} />}
+            {showCategory && (
+              <select aria-label="Category" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="rpt-input h-8 px-2.5 text-[13px]">
+                <option value="all">All categories</option>
+                {categoryOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            )}
           </ReportHeader>
 
           <FigureStrip items={figures} />
