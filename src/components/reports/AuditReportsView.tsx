@@ -32,6 +32,25 @@ import {
   buildStatementTotals,
   STATEMENT_TYPE_LABEL
 } from '../../utils/unifiedStatement';
+import {
+  RC,
+  PERIODS,
+  periodText,
+  scopeText,
+  Segmented,
+  DateRange,
+  ToolButton,
+  ReportRail,
+  RailGroup,
+  ReportHeader,
+  FigureStrip,
+  FigureItem,
+  StatementRow,
+  total,
+  taka
+} from './reportUi';
+
+type AuditTab = 'profit_loss' | 'sales' | 'product_sales' | 'purchases' | 'expenses' | 'statement' | 'full_report';
 
 export const AuditReportsView: React.FC = () => {
   const { sales, products, expenses, purchaseOrders, customerReturns, activeBusiness, currentUser, auditConfig, settings } = useApp();
@@ -39,10 +58,10 @@ export const AuditReportsView: React.FC = () => {
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
   const isSuperAdmin = currentUser.role === 'super_admin';
 
-  const [auditTab, setAuditTab] = useState<'profit_loss' | 'sales' | 'product_sales' | 'purchases' | 'expenses' | 'statement' | 'full_report'>('profit_loss');
+  const [auditTab, setAuditTab] = useState<AuditTab>('profit_loss');
 
   // Business Scope Filter (Combined or Separate Branches)
-  const [businessScope, setBusinessScope] = useState<'all' | BusinessType>(activeBusiness);
+  const businessScope = activeBusiness; // follows the business switch in the top bar
 
   // Date Filter Range
   const [dateMode, setDateMode] = useState<'today' | 'this_month' | 'this_year' | 'custom' | 'all'>('this_month');
@@ -330,13 +349,7 @@ export const AuditReportsView: React.FC = () => {
   const auditNetProfit = auditGrossProfit - auditExpensesTotal;
   const auditPurchasesTotal = auditedPurchaseOrdersList.reduce((acc, po) => acc + po.totalCost, 0);
 
-  const getDateFilterLabel = () => {
-    if (dateMode === 'today') return `Today (${todayStr})`;
-    if (dateMode === 'this_month') return `This Month (${thisMonthPrefix})`;
-    if (dateMode === 'this_year') return `This Fiscal Year (${thisYearPrefix})`;
-    if (dateMode === 'custom') return `Custom Range (${fromDate} to ${toDate})`;
-    return 'All Time History';
-  };
+  const getDateFilterLabel = () => periodText(dateMode, fromDate, toDate);
 
   const handleExportTaxExcel = () => {
     const salesData = auditedSalesList.map((s) => ({
@@ -428,164 +441,159 @@ export const AuditReportsView: React.FC = () => {
     profitMarginMultiplier: auditConfig.profitMarginMultiplier ?? 0.8
   };
 
-  /** Sections for the consolidated statement tab (ledger + summary). */
+  const money = (n: number) => taka(n);
+
+  /** Sections for the full statement (summary first, then every transaction). */
   const buildStatementSections = (): ReportSection[] => {
     const entries = buildStatementEntries(statementInput);
-    const totals = buildStatementTotals(statementInput);
-
+    const t = buildStatementTotals(statementInput);
     return [
       {
-        heading: 'Consolidated Statement — Transaction Ledger',
-        tableHeaders: ['Date', 'Type', 'Reference', 'Particulars', 'Debit (BDT)', 'Credit (BDT)', 'Balance (BDT)'],
+        heading: 'Summary',
+        tableHeaders: ['', 'Amount'],
+        tableData: [
+          ['Sales', money(t.grossSales)],
+          ['Returns refunded', money(-t.customerReturns)],
+          ['Referral payouts', money(-t.referralExpense)],
+          ['Net sales', money(t.netSales)],
+          ['Cost of goods sold', money(-t.totalCOGS)],
+          ['Gross profit', money(t.grossProfit)],
+          ['Purchases', money(t.totalPurchase)],
+          ['Expenses', money(-t.totalExpense)],
+          ['Damaged stock', money(-t.totalDamage)],
+          [t.isProfit ? 'Net profit' : 'Net loss', money(t.netProfit)]
+        ]
+      },
+      {
+        heading: 'Transactions',
+        tableHeaders: ['Date', 'Type', 'Reference', 'Details', 'In', 'Out', 'Balance'],
         tableData: [
           ...entries.map((e) => [
             formatDate(e.date),
             STATEMENT_TYPE_LABEL[e.type],
             e.reference,
             e.particulars,
-            e.debit > 0 ? e.debit.toLocaleString() : '-',
-            e.credit > 0 ? e.credit.toLocaleString() : '-',
-            e.balance.toLocaleString()
+            e.credit > 0 ? money(e.credit) : '',
+            e.debit > 0 ? money(e.debit) : '',
+            money(e.balance)
           ]),
-          [
-            'TOTALS',
-            '',
-            '',
-            `${entries.length} entries`,
-            totals.totalDebit.toLocaleString(),
-            totals.totalCredit.toLocaleString(),
-            totals.netMovement.toLocaleString()
-          ]
-        ]
-      },
-      {
-        heading: 'Period Summary',
-        tableHeaders: ['Particulars', 'Amount (BDT)'],
-        tableData: [
-          ['Total Gross Sales', Math.round(totals.grossSales).toLocaleString()],
-          ['Customer Returns (-)', `-${Math.round(totals.customerReturns).toLocaleString()}`],
-          ['Referral (SP) Payouts (-)', `-${Math.round(totals.referralExpense).toLocaleString()}`],
-          ['Total Net Sales', Math.round(totals.netSales).toLocaleString()],
-          ['Cost of Goods Sold (-)', `-${Math.round(totals.totalCOGS).toLocaleString()}`],
-          ['Total Gross Profit', Math.round(totals.grossProfit).toLocaleString()],
-          ['Total Purchase', Math.round(totals.totalPurchase).toLocaleString()],
-          ['Total Expense (-)', `-${Math.round(totals.totalExpense).toLocaleString()}`],
-          ['Total Damage (-)', `-${Math.round(totals.totalDamage).toLocaleString()}`],
-          [totals.isProfit ? 'TOTAL NET PROFIT' : 'TOTAL NET LOSS', Math.round(totals.netProfit).toLocaleString()]
+          ['Total', '', '', `${entries.length} entries`, money(t.totalCredit), money(t.totalDebit), money(t.netMovement)]
         ]
       }
     ];
   };
 
-  const buildAuditSections = (): ReportSection[] => [
-    {
-      heading: '1. Tax Profit & Loss Statement',
-      tableHeaders: ['Tax Audit Particulars', 'Audit Basis', 'Amount (BDT)'],
+  const multiplierLabel = `${Math.round((auditConfig.profitMarginMultiplier ?? 0.8) * 100)}%`;
+  const auditSections: Record<'profit_loss' | 'sales' | 'product_sales' | 'purchases' | 'purchase_lines' | 'expenses', () => ReportSection> = {
+    profit_loss: () => ({
+      heading: 'Profit and loss',
+      tableHeaders: ['', 'Amount'],
       tableData: [
-        ['Audited Gross Sales Volume', `Filtered at ${auditConfig.salesPercentageToInclude}% Volume`, auditGrossSales.toLocaleString()],
-        ['Audited Customer Returns (-)', 'Returned Items on Audited Invoices', `-${auditReturnsTotal.toLocaleString()}`],
-        ['Audited Net Revenue', 'Audited Gross - Audited Returns', auditRevenue.toLocaleString()],
-        ['Audited Cost of Goods Sold', 'Direct Product Cost of Audited Sales', auditCOGS.toLocaleString()],
-        ['Audited Gross Profit', `Adjusted with ${auditConfig.profitMarginMultiplier}x Multiplier`, auditGrossProfit.toLocaleString()],
-        ['Audited Operating Expenses', 'Audited Expense Vouchers', auditExpensesTotal.toLocaleString()],
-        ['AUDITED NET OPERATING PROFIT', 'Taxable Operating Income', Math.round(auditNetProfit).toLocaleString()]
+        ['Sales', money(auditGrossSales)],
+        ['Returns refunded', money(-auditReturnsTotal)],
+        ['Net sales', money(auditRevenue)],
+        ['Cost of goods sold', money(-auditCOGS)],
+        [`Gross profit, counted at ${multiplierLabel}`, money(auditGrossProfit)],
+        ['Operating expenses', money(-auditExpensesTotal)],
+        ['Net profit (taxable)', money(auditNetProfit)]
       ]
-    },
-    {
-      heading: '2. Tax Sales Invoices Audit',
-      tableHeaders: ['Invoice No', 'Date', 'Customer', 'Branch', 'Total (BDT)', 'Paid (BDT)', 'Status'],
-      tableData: auditedSalesList.map((s) => [
-        s.id, s.createdAt, s.customerName, branchLabel(s.business),
-        s.grandTotal.toLocaleString(), s.paidAmount.toLocaleString(), s.paymentStatus.toUpperCase()
-      ])
-    },
-    {
-      heading: '3. Product-Wise Tax Sales',
-      tableHeaders: ['Product', 'Brand', 'Category', 'Units Sold', 'Revenue (BDT)', 'Cost (BDT)', 'Profit (BDT)'],
-      tableData: auditedProductSalesList.map((p) => [
-        p.name, p.brand, p.category, p.qtySold,
-        p.revenue.toLocaleString(), p.cogs.toLocaleString(), p.netProfit.toLocaleString()
-      ])
-    },
-    {
-      heading: '4. Tax Purchase & Procurement',
-      tableHeaders: ['PO No', 'Date', 'Supplier', 'Branch', 'Total Cost (BDT)', 'Paid (BDT)', 'Status'],
-      tableData: auditedPurchaseOrdersList.map((po) => [
-        po.id, formatDate(po.createdAt), po.supplierName, branchLabel(po.business),
-        po.totalCost.toLocaleString(), po.paidAmount.toLocaleString(), po.paymentStatus.toUpperCase()
-      ])
-    },
-    {
-      heading: '4a. Purchased Product Details (all POs)',
-      tableHeaders: ['PO No', 'Date', 'Supplier', 'Product', 'Brand', 'Qty', 'Unit Cost', 'Line Total'],
-      tableData: auditedPurchaseLineItems.map((l) => [
-        l.poId, formatDate(l.date), l.supplierName, l.productName, l.brand || '-',
-        String(l.quantity), l.costPrice.toLocaleString(), l.totalCost.toLocaleString()
-      ])
-    },
-    {
-      heading: '5. Tax Business Expenses',
-      tableHeaders: ['Title', 'Category', 'Date', 'Branch', 'Amount (BDT)'],
-      tableData: auditedExpensesList.map((e) => [
-        e.title, e.category, e.date, branchLabel(e.business), e.amount.toLocaleString()
-      ])
-    }
-  ];
+    }),
+    sales: () => ({
+      heading: 'Sales',
+      tableHeaders: ['Invoice', 'Date', 'Customer', 'Branch', 'Total', 'Paid', 'Status'],
+      tableData: [
+        ...auditedSalesList.map((s) => [
+          s.id, formatDate(s.createdAt), s.customerName, branchLabel(s.business),
+          money(s.grandTotal), money(s.paidAmount), s.paymentStatus.charAt(0).toUpperCase() + s.paymentStatus.slice(1)
+        ]),
+        ['Total', `${auditedSalesList.length} invoices`, '', '', money(auditGrossSales), money(total(auditedSalesList.map((s) => s.paidAmount))), '']
+      ]
+    }),
+    product_sales: () => ({
+      heading: 'Sales by product',
+      tableHeaders: ['Product', 'Brand', 'Category', 'Units', 'Sales', 'Cost', 'Profit'],
+      tableData: [
+        ...auditedProductSalesList.map((p) => [p.name, p.brand, p.category, String(p.qtySold), money(p.revenue), money(p.cogs), money(p.netProfit)]),
+        [
+          'Total', '', '',
+          String(total(auditedProductSalesList.map((p) => p.qtySold))),
+          money(total(auditedProductSalesList.map((p) => p.revenue))),
+          money(total(auditedProductSalesList.map((p) => p.cogs))),
+          money(total(auditedProductSalesList.map((p) => p.netProfit)))
+        ]
+      ]
+    }),
+    purchases: () => ({
+      heading: 'Purchases',
+      tableHeaders: ['Order', 'Date', 'Supplier', 'Branch', 'Value', 'Paid', 'Status'],
+      tableData: [
+        ...auditedPurchaseOrdersList.map((po) => [
+          po.orderNo || po.id, formatDate(po.createdAt), po.supplierName, branchLabel(po.business),
+          money(po.totalCost), money(po.paidAmount), po.paymentStatus.charAt(0).toUpperCase() + po.paymentStatus.slice(1)
+        ]),
+        ['Total', `${auditedPurchaseOrdersList.length} orders`, '', '', money(auditPurchasesTotal), money(total(auditedPurchaseOrdersList.map((po) => po.paidAmount))), '']
+      ]
+    }),
+    purchase_lines: () => ({
+      heading: 'Purchased products',
+      tableHeaders: ['Order', 'Date', 'Supplier', 'Product', 'Qty', 'Unit cost', 'Total'],
+      tableData: [
+        ...auditedPurchaseLineItems.map((l) => [
+          auditedPurchaseOrdersList.find((po) => po.id === l.poId)?.orderNo || l.poId,
+          formatDate(l.date), l.supplierName, l.productName, String(l.quantity), money(l.costPrice), money(l.totalCost)
+        ]),
+        ['Total', '', '', '', String(auditedPurchaseUnits), '', money(total(auditedPurchaseLineItems.map((l) => l.totalCost)))]
+      ]
+    }),
+    expenses: () => ({
+      heading: 'Expenses',
+      tableHeaders: ['Expense', 'Category', 'Date', 'Branch', 'Amount'],
+      tableData: [
+        ...auditedExpensesList.map((e) => [e.title, e.category, formatDate(e.date), branchLabel(e.business), money(e.amount)]),
+        ['Total', `${auditedExpensesList.length} entries`, '', '', money(auditExpensesTotal)]
+      ]
+    })
+  };
 
-  /**
-   * Each filter exports its own content. `full_report` is the only one that
-   * bundles every section into the combined compliance document.
-   */
+  /** Each tab exports its own content; the filing pack bundles everything. */
   const getExportSpec = (): { title: string; fileTag: string; sections: ReportSection[] } => {
-    const all = buildAuditSections();
-    const pick = (prefixes: string[]) =>
-      all.filter((s) => prefixes.some((p) => s.heading.startsWith(p)));
-
+    const title = auditTitle;
+    const fileTag = title.replace(/[^a-zA-Z0-9]+/g, '_');
+    const S = auditSections;
     switch (auditTab) {
       case 'profit_loss':
-        return { title: 'Tax Profit & Loss Statement', fileTag: 'Profit_Loss', sections: pick(['1.']) };
+        return { title, fileTag, sections: [S.profit_loss()] };
       case 'sales':
-        return { title: 'Tax Sales Invoices Audit', fileTag: 'Sales_Invoices', sections: pick(['2.']) };
+        return { title, fileTag, sections: [S.sales()] };
       case 'product_sales':
-        return { title: 'Product-Wise Tax Sales', fileTag: 'Product_Wise_Sales', sections: pick(['3.']) };
+        return { title, fileTag, sections: [S.product_sales()] };
       case 'purchases':
-        return { title: 'Tax Purchase & Procurement', fileTag: 'Purchases', sections: pick(['4.', '4a.']) };
+        return { title, fileTag, sections: [S.purchases(), S.purchase_lines()] };
       case 'expenses':
-        return { title: 'Tax Business Expenses', fileTag: 'Expenses', sections: pick(['5.']) };
+        return { title, fileTag, sections: [S.expenses()] };
       case 'statement':
-        return {
-          title: 'Consolidated Statement (All-in-One)',
-          fileTag: 'Consolidated_Statement',
-          sections: buildStatementSections()
-        };
+        return { title, fileTag, sections: buildStatementSections() };
       case 'full_report':
       default:
         return {
-          title: 'Tax Filing & Compliance Audit Report',
-          fileTag: 'Tax_Compliance',
-          sections: [...all, ...buildStatementSections()]
+          title,
+          fileTag,
+          sections: [S.profit_loss(), S.sales(), S.product_sales(), S.purchases(), S.purchase_lines(), S.expenses(), ...buildStatementSections()]
         };
     }
   };
 
   const handleExportTaxPDF = () => {
     const { title, fileTag, sections } = getExportSpec();
-
     generateBrandedReportPDF({
       title,
-      subtitle: `Scope: ${scopeName}`,
       businessScope,
       dateFilterText: getDateFilterLabel(),
       generatedBy: currentUser.name,
       settings,
-      summaryMetrics: [
-        { label: 'Audited Revenue', value: `BDT ${auditRevenue.toLocaleString()}` },
-        { label: 'Audited COGS', value: `BDT ${auditCOGS.toLocaleString()}` },
-        { label: 'Audited Gross Profit', value: `BDT ${auditGrossProfit.toLocaleString()}` },
-        { label: 'Taxable Net Income', value: `BDT ${Math.round(auditNetProfit).toLocaleString()}` }
-      ],
+      summaryMetrics: (auditFigures.length ? auditFigures : mainFigures).map((f) => ({ label: f.label, value: f.value })),
       sections,
-      fileName: `Amanot_${fileTag}_${businessScope}_${todayStr}.pdf`
+      fileName: `Amanot_Audit_${fileTag}_${todayStr}.pdf`
     });
   };
 
@@ -595,44 +603,67 @@ export const AuditReportsView: React.FC = () => {
       String(v ?? '').replace(/[&<>]/g, (c) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;' } as Record<string, string>)[c]));
     // Print what is on screen — only the full report prints every section
     const { title: printTitle, sections } = getExportSpec();
+    const isNum = (v: unknown) => /^[-−+]?\s*৳?\s*[-−]?[\d,]+(\.\d+)?\s*%?$/.test(String(v ?? '').trim());
     const sectionsHtml = sections
-      .map(
-        (sec) => `
-        <h2>${esc(sec.heading)}</h2>
+      .map((sec) => {
+        const numCols = sec.tableHeaders.map((_, c) => {
+          const cells = sec.tableData.map((r) => r[c]).filter((v) => String(v ?? '').trim() !== '');
+          return cells.length > 0 && cells.filter(isNum).length / cells.length >= 0.7;
+        });
+        const rows = sec.tableData.length
+          ? sec.tableData
+              .map((row) => {
+                const total = /^(total|net\b|net profit|net loss|net sales)/i.test(String(row[0] ?? '').trim());
+                return `<tr${total ? ' class="t"' : ''}>${row.map((c, i) => `<td${numCols[i] ? ' class="n"' : ''}>${esc(c)}</td>`).join('')}</tr>`;
+              })
+              .join('')
+          : `<tr><td class="empty" colspan="${sec.tableHeaders.length}">Nothing recorded for this period.</td></tr>`;
+        return `
+        ${sections.length > 1 ? `<h2>${esc(sec.heading)}</h2>` : ''}
         <table>
-          <thead><tr>${sec.tableHeaders.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
-          <tbody>${
-            sec.tableData.length
-              ? sec.tableData.map((row) => `<tr>${row.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')
-              : `<tr><td class="empty" colspan="${sec.tableHeaders.length}">No records in the selected audit period / scope.</td></tr>`
-          }</tbody>
-        </table>`
-      )
+          <thead><tr>${sec.tableHeaders.map((h, i) => `<th${numCols[i] ? ' class="n"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
+          <tbody>${rows}</tbody>
+        </table>`;
+      })
       .join('');
 
+    const figs = (auditFigures.length ? auditFigures : mainFigures)
+      .map((f) => `<div class="fig"><span>${esc(f.label)}</span><b>${esc(f.value)}</b></div>`)
+      .join('');
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(printTitle)}</title>
       <style>
         *{box-sizing:border-box}
-        body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:24px}
-        .head{border-bottom:2px solid #1e293b;padding-bottom:8px;margin-bottom:14px}
-        .head h1{margin:0;font-size:17px}
-        .head p{margin:2px 0;font-size:11px;color:#475569}
-        h2{font-size:12px;background:#1e293b;color:#fff;padding:6px 8px;border-radius:4px;margin:18px 0 6px;page-break-after:avoid}
-        table{width:100%;border-collapse:collapse;margin-bottom:10px;font-size:10px}
-        th,td{border:1px solid #e2e8f0;padding:4px 6px;text-align:left}
-        th{background:#f1f5f9;font-weight:bold}
-        tr:nth-child(even) td{background:#f8fafc}
-        td.empty{color:#94a3b8;font-style:italic;text-align:center}
+        body{font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#16181d;margin:0;font-size:11px}
+        .lh{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e6e7ea;padding-bottom:10px}
+        .lh b{font-size:14px}.lh span,.lh small{color:#6b7280;display:block;font-size:10px;margin-top:2px}
+        .lh .r{text-align:right}
+        h1{font-size:20px;margin:18px 0 2px;font-weight:600}
+        .meta{color:#6b7280;margin:0 0 14px}
+        .figs{display:flex;border-top:1px solid #e6e7ea;border-bottom:1px solid #e6e7ea;margin-bottom:18px}
+        .fig{flex:1;padding:8px 12px}.fig:first-child{padding-left:0}.fig+.fig{border-left:1px solid #e6e7ea}
+        .fig span{display:block;color:#6b7280;font-size:10px}.fig b{display:block;font-size:15px;margin-top:3px}
+        h2{font-size:13px;margin:20px 0 6px;font-weight:600;page-break-after:avoid}
+        table{width:100%;border-collapse:collapse;margin-bottom:8px}
+        th{color:#6b7280;font-weight:600;font-size:10px;text-align:left;border-bottom:1px solid #d9dbe0;padding:5px 6px}
+        td{border-bottom:1px solid #f0f1f3;padding:5px 6px;vertical-align:top}
+        td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+        tr.t td{font-weight:600;background:#f6f7f9;border-bottom:0}
+        td.empty{color:#9ca3af;text-align:center;padding:10px}
         tr{page-break-inside:avoid}
-        @media print{@page{margin:12mm}}
+        .sign{display:flex;justify-content:space-between;margin-top:48px;color:#6b7280}
+        .sign div{width:44%;border-top:1px solid #9ca3af;padding-top:4px}
+        @media print{@page{margin:14mm}}
       </style></head>
       <body>
-        <div class="head">
-          <h1>AMANOT GROUP — ${esc(printTitle)}</h1>
-          <p>Scope: ${esc(scopeName)} &nbsp;|&nbsp; Period: ${esc(getDateFilterLabel())}</p>
-          <p>Generated by: ${esc(currentUser.name)} &nbsp;|&nbsp; ${esc(new Date().toLocaleString('en-GB'))}</p>
+        <div class="lh">
+          <div><b>${esc(businessScope === 'all' ? 'Amanot Group' : scopeName)}</b><span>${esc(settings.amanotElectronicsPhone || '')}</span></div>
+          <div class="r"><small>Generated ${esc(new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}</small><small>By ${esc(currentUser.name)}</small></div>
         </div>
+        <h1>${esc(printTitle)}</h1>
+        <p class="meta">${esc(getDateFilterLabel())}, ${esc(scopeText(businessScope).toLowerCase())}</p>
+        <div class="figs">${figs}</div>
         ${sectionsHtml}
+        <div class="sign"><div>Prepared by ${esc(currentUser.name)}</div><div>Approved by</div></div>
       </body></html>`;
 
     const iframe = document.createElement('iframe');
@@ -658,275 +689,122 @@ export const AuditReportsView: React.FC = () => {
     }, 300);
   };
 
+  const auditGroups: RailGroup<AuditTab>[] = [
+    {
+      name: 'Statements',
+      items: [
+        { id: 'profit_loss', label: 'Profit and loss' },
+        { id: 'statement', label: 'Full statement' },
+        { id: 'full_report', label: 'Complete filing pack' }
+      ]
+    },
+    {
+      name: 'Details',
+      items: [
+        { id: 'sales', label: 'Sales' },
+        { id: 'product_sales', label: 'Sales by product' },
+        { id: 'purchases', label: 'Purchases' },
+        { id: 'expenses', label: 'Expenses' }
+      ]
+    }
+  ];
+  const auditTitle = auditGroups.flatMap((g) => g.items).find((i) => i.id === auditTab)?.label || 'Audit report';
+  const multiplierPct = Math.round((auditConfig.profitMarginMultiplier ?? 0.8) * 100);
+  const mainFigures: FigureItem[] = [
+    { label: 'Sales', value: taka(auditRevenue), sub: `${auditedSalesList.length} invoices` },
+    { label: 'Cost of goods', value: taka(auditCOGS) },
+    { label: 'Expenses', value: taka(auditExpensesTotal) },
+    { label: 'Taxable profit', value: taka(auditNetProfit), tone: auditNetProfit < 0 ? 'loss' : undefined }
+  ];
+  const auditFigures: FigureItem[] =
+    auditTab === 'sales'
+      ? [
+          { label: 'Sales', value: taka(auditGrossSales) },
+          { label: 'Invoices', value: String(auditedSalesList.length) },
+          { label: 'Returns', value: taka(auditReturnsTotal) }
+        ]
+      : auditTab === 'product_sales'
+      ? [
+          { label: 'Products', value: String(auditedProductSalesList.length) },
+          { label: 'Units sold', value: total(auditedProductSalesList.map((p) => p.qtySold)).toLocaleString() },
+          { label: 'Sales', value: taka(total(auditedProductSalesList.map((p) => p.revenue))) }
+        ]
+      : auditTab === 'purchases'
+      ? [
+          { label: 'Purchases', value: taka(auditPurchasesTotal) },
+          { label: 'Orders', value: String(auditedPurchaseOrdersList.length) },
+          { label: 'Units', value: auditedPurchaseUnits.toLocaleString() }
+        ]
+      : auditTab === 'expenses'
+      ? [
+          { label: 'Expenses', value: taka(auditExpensesTotal) },
+          { label: 'Entries', value: String(auditedExpensesList.length) },
+          { label: 'Monthly limit', value: taka(auditConfig.maxMonthlyExpenseCap ?? 100000) }
+        ]
+      : auditTab === 'statement'
+      ? []
+      : mainFigures;
+
   return (
-    <div className="space-y-6 pb-12">
-      
-      {/* Header Banner — title + business scope selector (top right) */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-[22px] font-semibold text-[#16181D] tracking-tight flex items-center gap-2">
-            <PieChart className="w-6 h-6 text-indigo-600" />
-            Audit reports
-          </h1>
-        </div>
-
-        {/* Super Admin Settings + Business Scope Selector (top right) */}
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:shrink-0">
-          {isSuperAdmin && (
-            <button
-              onClick={() => setIsConfigModalOpen(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs rounded-xl shadow-md transition"
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-              Super Admin Settings
-            </button>
-          )}
-          <div className="grid grid-cols-3 sm:flex sm:items-center w-full sm:w-auto bg-slate-900 text-white p-1 rounded-xl text-xs font-bold">
-            <button
-              onClick={() => setBusinessScope('all')}
-              className={`px-2 sm:px-3 py-1.5 rounded-lg leading-tight transition ${businessScope === 'all' ? 'bg-indigo-600 text-white shadow' : 'text-slate-400 hover:text-white'}`}
-            >
-              Combined Global
-            </button>
-            <button
-              onClick={() => setBusinessScope('amanot_electronics')}
-              className={`px-2 sm:px-3 py-1.5 rounded-lg leading-tight transition ${businessScope === 'amanot_electronics' ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'}`}
-            >
-              Amanot Electronics
-            </button>
-            <button
-              onClick={() => setBusinessScope('amanot_enterprise')}
-              className={`px-2 sm:px-3 py-1.5 rounded-lg leading-tight transition ${businessScope === 'amanot_enterprise' ? 'bg-emerald-600 text-white shadow' : 'text-slate-400 hover:text-white'}`}
-            >
-              Amanot Enterprise
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Overview KPI Cards (above the date filters) */}
-      <div className="kpi-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Reported Tax Sales</p>
-          <p className="text-xl font-black text-slate-900 font-mono mt-1">৳{auditRevenue.toLocaleString()}</p>
-          <span className="text-[10px] text-slate-500 font-medium block mt-1">{auditedSalesList.length} Invoices</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Reported Cost of Sales</p>
-          <p className="text-xl font-black text-slate-700 font-mono mt-1">৳{auditCOGS.toLocaleString()}</p>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Reported Purchases</p>
-          <p className="text-xl font-black text-emerald-700 font-mono mt-1">৳{auditPurchasesTotal.toLocaleString()}</p>
-          <span className="text-[10px] text-slate-500 font-medium block mt-1">{auditedPurchaseOrdersList.length} POs</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Reported Expenses</p>
-          <p className="text-xl font-black text-rose-600 font-mono mt-1">৳{auditExpensesTotal.toLocaleString()}</p>
-        </div>
-
-        <div className="bg-indigo-950 text-white p-4 rounded-2xl shadow-md border border-indigo-900">
-          <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">Taxable Net Profit</p>
-          <p className="text-xl font-black text-emerald-400 font-mono mt-1">৳{Math.round(auditNetProfit).toLocaleString()}</p>
-        </div>
-      </div>
-
-      {/* Controls row: Audit period + Report selector dropdown + Export/Print (same row) */}
-      <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        {/* Left: audit period */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-xs font-bold text-slate-500 mr-1 flex items-center gap-1">
-            <Calendar className="w-3.5 h-3.5 text-indigo-600" /> Audit Period:
-          </span>
-          {[
-            { id: 'today', label: 'Today' },
-            { id: 'this_month', label: 'This Month' },
-            { id: 'this_year', label: 'This Fiscal Year' },
-            { id: 'custom', label: 'Custom Date Range' },
-            { id: 'all', label: 'All Time' }
-          ].map((d) => (
-            <button
-              key={d.id}
-              onClick={() => setDateMode(d.id as any)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-                dateMode === d.id ? 'bg-indigo-600 text-white shadow-xs' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              {d.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Right: report selector dropdown + export PDF + print (aligned in same row) */}
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <div className="relative w-full sm:w-auto">
-            <Filter className="w-3.5 h-3.5 text-white/80 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <select
-              value={auditTab}
-              onChange={(e) => setAuditTab(e.target.value as any)}
-              className="appearance-none bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl pl-9 pr-9 py-2.5 shadow-sm cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-400 transition w-full sm:w-auto sm:min-w-[220px]"
-            >
-              {[
-                { id: 'profit_loss', label: '1. Tax Profit & Loss Statement' },
-                { id: 'sales', label: '2. Tax Sales Invoices Audit' },
-                { id: 'product_sales', label: '3. Product-Wise Tax Sales' },
-                { id: 'purchases', label: '4. Tax Purchase & Procurement' },
-                { id: 'expenses', label: '5. Tax Business Expenses' },
-                { id: 'statement', label: '6. Consolidated Statement (All-in-One)' },
-                { id: 'full_report', label: '7. TAX FILING & COMPLIANCE AUDIT REPORT (Combined)' }
-              ].map((tab) => (
-                <option key={tab.id} value={tab.id} className="bg-white text-slate-800 font-semibold">
-                  {tab.label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="w-4 h-4 text-white absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
-
-          <button
-            onClick={handleExportTaxPDF}
-            className="px-3.5 py-2.5 bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition shrink-0"
-          >
-            <Download className="w-4 h-4" /> Export PDF
+    <div className="rpt pb-12">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+        <h1 className="text-[22px] font-semibold tracking-tight" style={{ color: RC.ink }}>
+          Audit reports
+        </h1>
+        {isSuperAdmin && (
+          <button type="button" onClick={() => setIsConfigModalOpen(true)} className="rpt-btn inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[13px] font-medium">
+            <SlidersHorizontal className="w-4 h-4" aria-hidden />
+            Audit rules
           </button>
+        )}
+      </div>
 
-          <button
-            onClick={handlePrintAll}
-            className="px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition shrink-0"
+      <div className="flex flex-col lg:flex-row gap-6 lg:gap-8">
+        <ReportRail groups={auditGroups} value={auditTab} onChange={setAuditTab} />
+
+        <div className="flex-1 min-w-0">
+          <ReportHeader
+            title={auditTitle}
+            meta={`${periodText(dateMode, fromDate, toDate)}, ${scopeText(businessScope).toLowerCase()}`}
+            actions={
+              <>
+                <ToolButton kind="print" onClick={handlePrintAll}>
+                  Print
+                </ToolButton>
+                <ToolButton kind="pdf" onClick={handleExportTaxPDF} primary>
+                  Download PDF
+                </ToolButton>
+              </>
+            }
           >
-            <Printer className="w-4 h-4" /> Print
-          </button>
-        </div>
-      </div>
+            <Segmented label="Period" value={dateMode} options={PERIODS} onChange={(v) => setDateMode(v)} />
+            {dateMode === 'custom' && <DateRange from={fromDate} to={toDate} onFrom={setFromDate} onTo={setToDate} />}
+          </ReportHeader>
 
-      {/* Custom date range (shown below the controls when active) */}
-      {dateMode === 'custom' && (
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
-          <div className="flex items-center gap-2 bg-indigo-50 p-2 rounded-xl border border-indigo-200 w-max">
-            <div>
-              <span className="text-[10px] font-bold text-indigo-900 block">From Date</span>
-              <input
-                type="date"
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-                className="p-1 bg-white border border-slate-200 rounded text-xs font-bold text-slate-800"
-              />
-            </div>
-            <span className="text-xs font-bold text-indigo-600 self-end pb-1.5">to</span>
-            <div>
-              <span className="text-[10px] font-bold text-indigo-900 block">To Date</span>
-              <input
-                type="date"
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-                className="p-1 bg-white border border-slate-200 rounded text-xs font-bold text-slate-800"
-              />
-            </div>
-          </div>
-        </div>
-      )}
+          <p className="-mt-2 mb-5 text-[12.5px] leading-relaxed" style={{ color: RC.muted }}>
+            Counts {auditConfig.salesPercentageToInclude ?? 50}% of sales (up to {auditConfig.maxSalesCountToInclude ?? 20}),{' '}
+            {auditConfig.purchasePercentageToInclude ?? 50}% of purchases, expenses up to {taka(auditConfig.maxMonthlyExpenseCap ?? 100000)} a month,
+            and {multiplierPct}% of gross profit.
+            {auditConfig.allowedCategories?.length ? ` Categories: ${auditConfig.allowedCategories.join(', ')}.` : ''}
+          </p>
 
-      {/* Active Audit Rules (context for the numbers below) */}
-      <div className="bg-slate-900 text-white p-4 rounded-2xl shadow-md flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-2">
-          <Filter className="w-4 h-4 text-indigo-400" />
-          <span className="font-bold text-slate-200">Active Audit Rules:</span>
-        </div>
-        <div className="flex items-center gap-4 flex-wrap text-[11px]">
-          <div>
-            Sales Ratio: <strong className="text-indigo-300">{auditConfig.salesPercentageToInclude ?? 50}%</strong> (Max {auditConfig.maxSalesCountToInclude ?? 20} sales)
-          </div>
-          <div>
-            Categories: <strong className="text-purple-300">{auditConfig.allowedCategories?.join(', ') || 'All'}</strong>
-          </div>
-          <div>
-            Purchase Ratio: <strong className="text-emerald-300">{auditConfig.purchasePercentageToInclude ?? 50}%</strong>
-          </div>
-          <div>
-            Expense Cap: <strong className="text-rose-300">৳{(auditConfig.maxMonthlyExpenseCap ?? 100000).toLocaleString()}</strong>
-          </div>
-          <div>
-            Profit Multiplier: <strong className="text-amber-300">{((auditConfig.profitMarginMultiplier ?? 0.8) * 100).toFixed(0)}%</strong>
-          </div>
-        </div>
-      </div>
+          <FigureStrip items={auditFigures} />
 
-      {/* 1. TAX PROFIT & LOSS STATEMENT */}
       {auditTab === 'profit_loss' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6">
-          <div className="flex justify-between items-center border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <FileText className="w-5 h-5 text-indigo-600" />
-                Income Statement for Tax Compliance
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Official statement compiled under Super Admin audit rules for tax filing.
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-4 font-mono text-xs">
-            <div className="p-4 bg-slate-50 rounded-xl space-y-2 border border-slate-200">
-              <div className="flex justify-between font-bold text-slate-900 text-sm">
-                <span>1. REPORTED GROSS SALES REVENUE</span>
-                <span>৳{auditRevenue.toLocaleString()}</span>
-              </div>
-              <p className="text-[11px] font-sans text-slate-500 pl-4">
-                Derived from {auditedSalesList.length} reported sale invoices across selected allowed categories ({auditConfig.allowedCategories?.join(', ') || 'All'}).
-              </p>
-            </div>
-
-            <div className="p-4 bg-slate-50 rounded-xl space-y-2 border border-slate-200">
-              <div className="flex justify-between font-bold text-slate-900 text-sm">
-                <span>2. REPORTED COST OF GOODS SOLD (COGS)</span>
-                <span>-৳{auditCOGS.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between font-black text-indigo-900 bg-indigo-50 p-3 rounded-lg border border-indigo-200 text-sm mt-1">
-                <span>REPORTED GROSS PROFIT (WITH MULTIPLIER)</span>
-                <span>৳{Math.round(auditGrossProfit).toLocaleString()}</span>
-              </div>
-            </div>
-
-            <div className="p-4 bg-slate-50 rounded-xl space-y-2 border border-slate-200">
-              <div className="flex justify-between font-bold text-slate-900 text-sm">
-                <span>3. REPORTED OPERATING EXPENSES</span>
-                <span className="text-rose-600">-৳{auditExpensesTotal.toLocaleString()}</span>
-              </div>
-              <p className="text-[11px] font-sans text-slate-500 pl-4">
-                Capped at maximum monthly allowance of ৳{(auditConfig.maxMonthlyExpenseCap ?? 100000).toLocaleString()}.
-              </p>
-            </div>
-
-            <div className="p-5 bg-slate-900 text-white rounded-2xl shadow-lg flex justify-between items-center text-base font-bold">
-              <div>
-                <span>REPORTED TAXABLE NET OPERATING PROFIT</span>
-                <p className="text-[10px] text-slate-400 font-normal mt-0.5">Final taxable net profit figure for tax report generation.</p>
-              </div>
-              <span className="text-2xl font-black font-mono text-emerald-400">
-                ৳{Math.round(auditNetProfit).toLocaleString()}
-              </span>
-            </div>
-          </div>
-        </div>
+        <section className="rpt-statement overflow-hidden bg-white border rounded-xl" style={{ borderColor: RC.line }}>
+          <StatementRow label="Sales" value={auditGrossSales} />
+          {auditReturnsTotal > 0 && <StatementRow label="Returns refunded" value={-auditReturnsTotal} indent />}
+          <StatementRow label="Net sales" value={auditRevenue} total />
+          <StatementRow label="Cost of goods sold" value={-auditCOGS} indent />
+          <StatementRow label={`Gross profit, counted at ${multiplierPct}%`} value={auditGrossProfit} total />
+          <StatementRow label="Operating expenses" value={-auditExpensesTotal} indent />
+          <StatementRow label="Taxable profit" value={auditNetProfit} grand />
+        </section>
       )}
-
       {/* 2. TAX SALES INVOICES AUDIT */}
       {auditTab === 'sales' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <ShoppingBag className="w-5 h-5 text-indigo-600" />
-                Reported Sales Invoices List ({auditedSalesList.length} Invoices)
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Sales invoices selected under tax reporting rules.
-              </p>
-            </div>
+        <div className="rpt-body space-y-5">
+          <div className="rpt-tools flex flex-wrap items-center gap-2">
 
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -945,12 +823,12 @@ export const AuditReportsView: React.FC = () => {
               <thead className="bg-slate-100 font-bold text-slate-700 border-b">
                 <tr>
                   <th className="p-3 w-8"></th>
-                  <th className="p-3">Invoice # & Date</th>
-                  <th className="p-3">Customer Profile</th>
+                  <th className="p-3">Invoice</th>
+                  <th className="p-3">Customer</th>
                   <th className="p-3">Branch</th>
-                  <th className="p-3 text-right">Reported Total</th>
-                  <th className="p-3 text-right">Reported Paid</th>
-                  <th className="p-3 text-right">Reported Cost</th>
+                  <th className="p-3 text-right">Total</th>
+                  <th className="p-3 text-right">Paid</th>
+                  <th className="p-3 text-right">Cost</th>
                   <th className="p-3 text-center">Status</th>
                 </tr>
               </thead>
@@ -1006,11 +884,11 @@ export const AuditReportsView: React.FC = () => {
                                 <table className="w-full text-left text-[11px] bg-white border border-slate-200 rounded-lg">
                                   <thead className="bg-slate-100 text-slate-700 font-bold border-b">
                                     <tr>
-                                      <th className="p-2">Item Name</th>
+                                      <th className="p-2">Product</th>
                                       <th className="p-2">Brand</th>
                                       <th className="p-2">Category</th>
                                       <th className="p-2 text-center">Qty</th>
-                                      <th className="p-2 text-right">Unit Price</th>
+                                      <th className="p-2 text-right">Price</th>
                                       <th className="p-2 text-right">Total</th>
                                     </tr>
                                   </thead>
@@ -1043,17 +921,8 @@ export const AuditReportsView: React.FC = () => {
 
       {/* 3. PRODUCT-WISE TAX SALES & PROFIT AUDIT */}
       {auditTab === 'product_sales' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <Package className="w-5 h-5 text-indigo-600" />
-                Product-Wise Tax Sales & Profit Showing
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Shows product category-wise items (e.g., TVs, ACs, Refrigerators) included for tax filing.
-              </p>
-            </div>
+        <div className="rpt-body space-y-5">
+          <div className="rpt-tools flex flex-wrap items-center gap-2">
 
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -1072,13 +941,13 @@ export const AuditReportsView: React.FC = () => {
               <thead className="bg-slate-100 font-bold text-slate-700 border-b">
                 <tr>
                   <th className="p-3 text-center">#</th>
-                  <th className="p-3">Product Name</th>
-                  <th className="p-3">Brand & Category</th>
-                  <th className="p-3 text-center">Available Stock</th>
-                  <th className="p-3 text-center">Reported Units Sold</th>
-                  <th className="p-3 text-right">Reported Revenue</th>
-                  <th className="p-3 text-right">Reported COGS</th>
-                  <th className="p-3 text-right">Reported Net Profit</th>
+                  <th className="p-3">Product</th>
+                  <th className="p-3">Brand</th>
+                  <th className="p-3 text-center">In stock</th>
+                  <th className="p-3 text-center">Units sold</th>
+                  <th className="p-3 text-right">Sales</th>
+                  <th className="p-3 text-right">Cost</th>
+                  <th className="p-3 text-right">Profit</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-mono">
@@ -1117,17 +986,8 @@ export const AuditReportsView: React.FC = () => {
 
       {/* 4. TAX PURCHASE & PROCUREMENT SHOWINGS */}
       {auditTab === 'purchases' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <Truck className="w-5 h-5 text-indigo-600" />
-                Reported Purchase Orders Audit ({auditedPurchaseOrdersList.length} POs)
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Procurement purchase orders reported under tax ratio rules.
-              </p>
-            </div>
+        <div className="rpt-body space-y-5">
+          <div className="rpt-tools flex flex-wrap items-center gap-2">
 
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -1145,11 +1005,11 @@ export const AuditReportsView: React.FC = () => {
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-slate-100 font-bold text-slate-700 border-b">
                 <tr>
-                  <th className="p-3">PO # & Date</th>
-                  <th className="p-3">Supplier Name</th>
-                  <th className="p-3 text-center">Items Count</th>
-                  <th className="p-3 text-right">Reported Total Cost</th>
-                  <th className="p-3 text-right">Reported Paid Amount</th>
+                  <th className="p-3">Order</th>
+                  <th className="p-3">Supplier</th>
+                  <th className="p-3 text-center">Items</th>
+                  <th className="p-3 text-right">Cost</th>
+                  <th className="p-3 text-right">Paid</th>
                   <th className="p-3 text-center">Status</th>
                 </tr>
               </thead>
@@ -1190,7 +1050,7 @@ export const AuditReportsView: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-t pt-3">
               <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
                 <Package className="w-4 h-4 text-indigo-600" />
-                Purchased Product Details ({auditedPurchaseLineItems.length} lines · {auditedPurchaseUnits} pcs)
+                Products received ({auditedPurchaseUnits} units)
               </h3>
               <span className="text-[11px] font-bold text-slate-500">
                 Every product on every reported PO
@@ -1201,14 +1061,14 @@ export const AuditReportsView: React.FC = () => {
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-slate-100 font-bold text-slate-700 border-b">
                   <tr>
-                    <th className="p-3">PO #</th>
+                    <th className="p-3">Order</th>
                     <th className="p-3">Date</th>
                     <th className="p-3">Supplier</th>
                     <th className="p-3">Product</th>
-                    <th className="p-3">Brand / Category</th>
+                    <th className="p-3">Brand</th>
                     <th className="p-3 text-center">Qty</th>
-                    <th className="p-3 text-right">Unit Cost</th>
-                    <th className="p-3 text-right">Line Total</th>
+                    <th className="p-3 text-right">Cost</th>
+                    <th className="p-3 text-right">Total</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1261,7 +1121,7 @@ export const AuditReportsView: React.FC = () => {
 
       {/* 6. CONSOLIDATED BANK-STYLE STATEMENT (audited figures) */}
       {auditTab === 'statement' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+        <div className="rpt-body space-y-5">
           <UnifiedStatementView
             sales={auditedSalesList}
             purchaseOrders={auditedPurchaseOrdersList}
@@ -1277,72 +1137,35 @@ export const AuditReportsView: React.FC = () => {
 
       {/* 7. COMBINED COMPLIANCE DOCUMENT — every section in one export */}
       {auditTab === 'full_report' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-5">
-          <div className="border-b pb-3">
-            <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-indigo-600" />
-              Tax Filing &amp; Compliance Audit Report (Combined)
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Every audit section bundled into one document — {getDateFilterLabel()} · Scope: {scopeName}.
-              Use <span className="font-bold">Export PDF</span> or <span className="font-bold">Print</span> above.
-            </p>
-          </div>
+        <div className="rpt-body space-y-5">
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {[
-              { label: 'Audited Revenue', value: auditRevenue },
-              { label: 'Audited COGS', value: auditCOGS },
-              { label: 'Audited Gross Profit', value: auditGrossProfit },
-              { label: 'Taxable Net Income', value: auditNetProfit }
-            ].map((m) => (
-              <div key={m.label} className="bg-indigo-50 border border-indigo-200 p-3 rounded-xl">
-                <p className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-800">{m.label}</p>
-                <p className="text-lg font-black font-mono text-indigo-900 mt-0.5">
-                  ৳{Math.round(m.value).toLocaleString()}
-                </p>
-              </div>
-            ))}
-          </div>
 
           <div className="space-y-2">
-            <p className="text-xs font-black text-slate-700 uppercase tracking-wide">Included in this document</p>
-            <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
+            <h3>What the PDF contains</h3>
+            <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
               {[
-                { label: '1. Tax Profit & Loss Statement', count: '7 lines' },
-                { label: '2. Tax Sales Invoices Audit', count: `${auditedSalesList.length} invoices` },
-                { label: '3. Product-Wise Tax Sales', count: `${auditedProductSalesList.length} products` },
-                { label: '4. Tax Purchase & Procurement', count: `${auditedPurchaseOrdersList.length} POs` },
-                { label: '4a. Purchased Product Details', count: `${auditedPurchaseLineItems.length} lines` },
-                { label: '5. Tax Business Expenses', count: `${auditedExpensesList.length} vouchers` },
-                { label: '6. Consolidated Statement (ledger + summary)', count: 'all transactions' }
+                { label: 'Profit and loss', count: 'Summary' },
+                { label: 'Sales', count: `${auditedSalesList.length} invoices` },
+                { label: 'Sales by product', count: `${auditedProductSalesList.length} products` },
+                { label: 'Purchases', count: `${auditedPurchaseOrdersList.length} orders` },
+                { label: 'Purchased products', count: `${auditedPurchaseLineItems.length} lines` },
+                { label: 'Expenses', count: `${auditedExpensesList.length} entries` },
+                { label: 'Full statement', count: 'Every transaction' }
               ].map((row) => (
-                <div key={row.label} className="flex items-center justify-between px-3 py-2">
-                  <span className="text-xs font-bold text-slate-800">{row.label}</span>
-                  <span className="text-[11px] font-mono font-bold text-slate-500">{row.count}</span>
+                <div key={row.label} className="flex items-center justify-between px-4 py-2.5">
+                  <span className="text-[13.5px]" style={{ color: RC.ink }}>{row.label}</span>
+                  <span className="text-[13px] tabular-nums" style={{ color: RC.muted }}>{row.count}</span>
                 </div>
               ))}
             </div>
-            <p className="text-[11px] text-slate-400 font-medium">
-              Every other filter exports only its own section. This one bundles them all.
-            </p>
           </div>
         </div>
       )}
 
       {/* 5. TAX BUSINESS EXPENSE AUDIT */}
       {auditTab === 'expenses' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <DollarSign className="w-5 h-5 text-indigo-600" />
-                Reported Business Expense Vouchers ({auditedExpensesList.length} Vouchers)
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Capped at max monthly cap of ৳{(auditConfig.maxMonthlyExpenseCap ?? 100000).toLocaleString()}.
-              </p>
-            </div>
+        <div className="rpt-body space-y-5">
+          <div className="rpt-tools flex flex-wrap items-center gap-2">
 
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -1360,11 +1183,11 @@ export const AuditReportsView: React.FC = () => {
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-slate-100 font-bold text-slate-700 border-b">
                 <tr>
-                  <th className="p-3">Voucher # & Date</th>
-                  <th className="p-3">Expense Title</th>
+                  <th className="p-3">Voucher</th>
+                  <th className="p-3">Expense</th>
                   <th className="p-3">Category</th>
                   <th className="p-3">Vendor</th>
-                  <th className="p-3 text-right">Reported Amount</th>
+                  <th className="p-3 text-right">Amount</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-mono">
@@ -1398,11 +1221,10 @@ export const AuditReportsView: React.FC = () => {
         </div>
       )}
 
-      {/* Config Modal */}
-      {isConfigModalOpen && (
-        <AuditConfigModal onClose={() => setIsConfigModalOpen(false)} />
-      )}
+        </div>
+      </div>
 
+      {isConfigModalOpen && <AuditConfigModal onClose={() => setIsConfigModalOpen(false)} />}
     </div>
   );
 };

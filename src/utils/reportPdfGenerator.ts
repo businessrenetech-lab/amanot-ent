@@ -21,18 +21,104 @@ export interface ReportPdfOptions {
   generatedBy: string;
   settings: AppSettings;
   summaryMetrics?: Array<{ label: string; value: string }>;
-  // Single-table mode (backwards compatible)
+  // Single-table mode
   tableHeaders?: string[];
   tableData?: (string | number)[][];
-  // Multi-section mode: renders each section with its own heading + table
+  // Multi-section mode: each section gets its own heading + table
   sections?: ReportSection[];
   fileName?: string;
+  /** Adds "Prepared by / Approved by" lines at the end. Default true. */
+  signatures?: boolean;
 }
+
+type RGB = [number, number, number];
+const INK: RGB = [22, 24, 29];
+const BODY: RGB = [55, 65, 81];
+const MUTED: RGB = [107, 114, 128];
+const FAINT: RGB = [156, 163, 175];
+const LINE: RGB = [230, 231, 234];
+const ROW_LINE: RGB = [240, 241, 243];
+const SOFT: RGB = [246, 247, 249];
+
+const M = 16; // page margin, mm
+const PAGE_W = 210;
+const CONTENT_W = PAGE_W - M * 2;
+
+/** jsPDF's built-in fonts have no taka sign; print "Tk" instead. */
+export const pdfText = (v: string | number): string =>
+  String(v ?? '')
+    .replace(/৳\s?/g, 'Tk ')
+    .replace(/BDT\s/g, 'Tk ')
+    .replace(/−/g, '-')
+    .replace(/[^\x00-\xFF]/g, '');
+
+const NUMERIC = /^[-+]?\s*(Tk\s*)?[-+]?[\d,]+(\.\d+)?\s*(%|x|pcs|units?)?$/i;
+const isNumericCell = (v: string) => v.trim() !== '' && NUMERIC.test(v.trim());
+const isTotalRow = (row: string[]) =>
+  /^(total|grand total|net\b|net profit|net loss|net sales|net cash|gross profit|money in|money out|balance)/i.test((row[0] || '').trim());
+
+/* ---- Tidy what callers pass in, so every PDF reads the same ---- */
+const HEADER_NAMES: Record<string, string> = {
+  'invoice #': 'Invoice', 'items qty': 'Items', 'payment mode': 'Paid by', 'grand total': 'Total', 'paid amount': 'Paid',
+  'due amount': 'Due', 'po number': 'Order', 'po no': 'Order', 'supplier name': 'Supplier', 'total cost': 'Value',
+  'product name': 'Product', 'available stock': 'In stock', 'units sold': 'Units', 'total revenue': 'Sales',
+  'gross profit': 'Profit', 'margin %': 'Margin', 'voucher no': 'Voucher', 'title / particulars': 'Expense',
+  'recorded by': 'By', 'stock qty': 'Stock', 'cost price': 'Cost', 'retail price': 'Retail', 'total cost valuation': 'Value at cost',
+  'return ref & date': 'Return', 'customer name': 'Customer', 'refund mode': 'Refunded by', 'refund amount': 'Refund',
+  'ref & date': 'Reference', 'product sku': 'Product', 'brand & category': 'Brand', 'reason / cause': 'Reason',
+  'gross sales': 'Sales', 'cogs': 'Cost', 'net profit': 'Profit', 'stock val': 'Stock value', 'wholesale buyer': 'Buyer',
+  'net sales': 'Net sales', 'line total': 'Total', 'unit cost': 'Unit cost'
+};
+const cleanHeader = (h: string) => {
+  const base = h.replace(/\s*\((BDT|Tk)\)\s*/gi, '').trim();
+  return HEADER_NAMES[base.toLowerCase()] || base;
+};
+const CODE_NAMES: Record<string, string> = {
+  BKASH_NAGAD: 'bKash/Nagad', BKASH: 'bKash', NAGAD: 'Nagad', CUSTOMER_CREDIT: 'Store credit', BANK_TRANSFER: 'Bank',
+  'STOCK INCREMENT': 'Added', 'STOCK DECREMENT': 'Removed', 'DAMAGE LOSS': 'Damage', 'POS DIRECT': 'POS', SPLIT: 'Split'
+};
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const cleanCell = (raw: string) => {
+  let v = raw.trim();
+  // 2026-12-07 or 2026-12-07T10:00 -> 7 Dec 2026
+  const iso = /^(\d{4})-(\d{2})-(\d{2})(?:[T ][\d:.]+Z?)?$/.exec(v);
+  if (iso) return `${Number(iso[3])} ${MONTHS[Number(iso[2]) - 1]} ${iso[1]}`;
+  // "REF (2026-12-07)" -> "REF, 7 Dec 2026"
+  v = v.replace(/\s\((\d{4})-(\d{2})-(\d{2})\)$/, (_m, y, mo, d) => `, ${Number(d)} ${MONTHS[Number(mo) - 1]} ${y}`);
+  if (CODE_NAMES[v]) return CODE_NAMES[v];
+  // SHOUTED_CODES -> Sentence case
+  if (/^[A-Z][A-Z_ ]{2,}$/.test(v)) {
+    const words = v.replace(/_/g, ' ').toLowerCase();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  return v;
+};
+const toNumber = (v: string) => Number(v.replace(/Tk|,|\s/g, '').replace(/^-?$/, '0')) || 0;
+const SUMMABLE = /total|paid|due|amount|value|sales|cost|profit|billed|collected|outstanding|refund|units|qty|items|invoices|payout|net|stock|in\b|out\b|purchases/i;
+const NOT_SUMMABLE = /price|margin|%|rate|unit cost|retail|balance|phone|installment|date/i;
+
+const businessHeader = (scope: 'all' | BusinessType, settings: AppSettings) => {
+  if (scope === 'amanot_electronics') {
+    return {
+      name: 'Amanot Electronics',
+      contact: [settings.amanotElectronicsPhone, settings.amanotElectronicsAddress || AMANOT_ELECTRONICS_ADDRESS].filter(Boolean).join('   ')
+    };
+  }
+  if (scope === 'amanot_enterprise') {
+    return { name: 'Amanot Enterprise', contact: [AMANAT_ENTERPRISE_PHONE, AMANAT_ENTERPRISE_ADDRESS].filter(Boolean).join('   ') };
+  }
+  return {
+    name: 'Amanot Group',
+    contact: 'Amanot Electronics and Amanot Enterprise'
+  };
+};
+
+const scopeLabel = (scope: 'all' | BusinessType) =>
+  scope === 'amanot_electronics' ? 'Amanot Electronics' : scope === 'amanot_enterprise' ? 'Amanot Enterprise' : 'Both businesses';
 
 export const generateBrandedReportPDF = (options: ReportPdfOptions) => {
   const {
     title,
-    subtitle,
     businessScope,
     dateFilterText,
     generatedBy,
@@ -41,227 +127,208 @@ export const generateBrandedReportPDF = (options: ReportPdfOptions) => {
     tableHeaders,
     tableData,
     sections,
-    fileName
+    fileName,
+    signatures = true
   } = options;
 
-  // Normalize to a list of sections (single-table callers still work).
   const renderSections: ReportSection[] =
     sections && sections.length > 0
       ? sections
       : [{ heading: '', tableHeaders: tableHeaders || [], tableData: tableData || [] }];
 
   const doc = new jsPDF('p', 'mm', 'a4');
+  const pageH = doc.internal.pageSize.height;
+  const biz = businessHeader(businessScope, settings);
+  const generatedAt = new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-  const isElectronicsOnly = businessScope === 'amanot_electronics';
-  const isEnterpriseOnly = businessScope === 'amanot_enterprise';
-
-  // Header Colors
-  let primaryR = 15; // Dark Slate / Blue
-  let primaryG = 23;
-  let primaryB = 42;
-
-  if (isElectronicsOnly) {
-    primaryR = 30; // Deep Indigo/Blue
-    primaryG = 58;
-    primaryB = 138;
-  } else if (isEnterpriseOnly) {
-    primaryR = 6; // Deep Emerald
-    primaryG = 78;
-    primaryB = 59;
-  }
-
-  // Draw Header Banner
-  doc.setFillColor(primaryR, primaryG, primaryB);
-  doc.rect(0, 0, 210, 32, 'F');
-
-  // Title Branding
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(16);
-  doc.setFont('helvetica', 'bold');
-
-  let companyName = 'AMANOT GROUP (ELECTRONICS & ENTERPRISE)';
-  let subHeaderLine = 'Authorized Outlets: Konka, Gree, Haiko & Haier Home Appliances';
-  let phoneLine = `Electronics: ${settings.amanotElectronicsPhone || 'N/A'} | Enterprise: ${AMANAT_ENTERPRISE_PHONE}`;
-  let addressLine = `${settings.amanotElectronicsAddress || AMANOT_ELECTRONICS_ADDRESS}`;
-
-  if (isElectronicsOnly) {
-    companyName = 'AMANOT ELECTRONICS';
-    subHeaderLine = 'Authorized Sales & Service Center (Konka, Gree & Haiko)';
-    phoneLine = `Phone: ${settings.amanotElectronicsPhone || 'N/A'}`;
-    addressLine = `Address: ${settings.amanotElectronicsAddress || AMANOT_ELECTRONICS_ADDRESS}`;
-  } else if (isEnterpriseOnly) {
-    companyName = 'AMANOT ENTERPRISE';
-    subHeaderLine = 'Authorized Outlet for Haier Home Appliances';
-    phoneLine = `Phone: ${AMANAT_ENTERPRISE_PHONE}`;
-    addressLine = `Address: ${AMANAT_ENTERPRISE_ADDRESS}`;
-  }
-
-  doc.text(companyName, 14, 12);
-
-  doc.setFontSize(8);
-  doc.setFont('helvetica', 'normal');
-  doc.text(subHeaderLine, 14, 18);
-  doc.text(`${phoneLine}   •   ${addressLine}`, 14, 24);
-
-  // Date Generated & Badge on Right
-  doc.setFontSize(8);
-  doc.setFont('helvetica', 'bold');
-  doc.text('OFFICIAL AUDIT REPORT', 196, 12, { align: 'right' });
-  doc.setFont('helvetica', 'normal');
-  doc.text(`Generated: ${new Date().toLocaleString('en-GB')}`, 196, 18, { align: 'right' });
-  doc.text(`By: ${generatedBy}`, 196, 24, { align: 'right' });
-
-  // Report Title Box
-  let y = 38;
-  doc.setFillColor(241, 245, 249);
-  doc.setDrawColor(203, 213, 225);
-  doc.roundedRect(14, y, 182, 16, 2, 2, 'FD');
-
-  doc.setTextColor(30, 41, 59);
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.text(title.toUpperCase(), 18, y + 7);
-
-  doc.setFontSize(8);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(71, 85, 105);
-  const scopeText = isElectronicsOnly
-    ? 'Amanot Electronics Branch'
-    : isEnterpriseOnly
-    ? 'Amanot Enterprise Branch'
-    : 'Global Combined Group Scope';
-  doc.text(`Scope: ${scopeText}   |   Period: ${dateFilterText}`, 18, y + 12);
-
-  if (subtitle) {
-    doc.text(subtitle, 190, y + 12, { align: 'right' });
-  }
-
-  y += 20;
-
-  // KPI Summary Metrics Boxes if available
-  if (summaryMetrics.length > 0) {
-    const boxCount = Math.min(summaryMetrics.length, 4);
-    const boxWidth = (182 - (boxCount - 1) * 3) / boxCount;
-
-    summaryMetrics.slice(0, 4).forEach((metric, idx) => {
-      const bx = 14 + idx * (boxWidth + 3);
-      doc.setFillColor(248, 250, 252);
-      doc.setDrawColor(226, 232, 240);
-      doc.roundedRect(bx, y, boxWidth, 14, 1.5, 1.5, 'FD');
-
-      doc.setFontSize(7);
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(100, 116, 139);
-      doc.text(metric.label.toUpperCase(), bx + 3, y + 5);
-
-      doc.setFontSize(9);
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(primaryR, primaryG, primaryB);
-      doc.text(metric.value, bx + 3, y + 11);
-    });
-
-    y += 18;
-  }
-
-  const pageBottom = doc.internal.pageSize.height;
-
-  const drawFooter = (data: any) => {
-    const totalPages = (doc.internal as any).getNumberOfPages ? (doc.internal as any).getNumberOfPages() : 1;
-    const currentPage = data.pageNumber;
-    doc.setFontSize(7);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(148, 163, 184);
-    doc.setDrawColor(226, 232, 240);
-    doc.line(14, pageBottom - 12, 196, pageBottom - 12);
-    doc.text('Amanot Group ERP System • Confidential Financial & Inventory Audit Record', 14, pageBottom - 7);
-    doc.text(`Page ${currentPage} of ${totalPages}`, 196, pageBottom - 7, { align: 'right' });
+  const color = (c: RGB) => doc.setTextColor(c[0], c[1], c[2]);
+  const font = (size: number, style: 'normal' | 'bold' = 'normal') => {
+    doc.setFont('helvetica', style);
+    doc.setFontSize(size);
+  };
+  const rule = (y: number, c: RGB = LINE, w = 0.2) => {
+    doc.setDrawColor(c[0], c[1], c[2]);
+    doc.setLineWidth(w);
+    doc.line(M, y, PAGE_W - M, y);
   };
 
-  // Render every section with its own heading + table, flowing down the page.
+  /* ---- Letterhead ---- */
+  let y = 18;
+  font(12, 'bold');
+  color(INK);
+  doc.text(pdfText(biz.name), M, y);
+  font(8);
+  color(MUTED);
+  doc.text(pdfText(biz.contact), M, y + 5, { maxWidth: CONTENT_W - 60 });
+  doc.text(`Generated ${generatedAt}`, PAGE_W - M, y, { align: 'right' });
+  doc.text(pdfText(`By ${generatedBy}`), PAGE_W - M, y + 5, { align: 'right' });
+  y += 11;
+  rule(y);
+
+  /* ---- Title ---- */
+  y += 11;
+  font(17, 'bold');
+  color(INK);
+  doc.text(pdfText(title), M, y);
+  y += 6;
+  font(9);
+  color(MUTED);
+  doc.text(pdfText(`${dateFilterText}, ${scopeLabel(businessScope).toLowerCase()}`), M, y);
+  y += 8;
+
+  /* ---- Key figures: plain columns, hairline dividers, no boxes ---- */
+  const metrics = summaryMetrics.slice(0, 4);
+  if (metrics.length > 0) {
+    const colW = CONTENT_W / metrics.length;
+    rule(y);
+    metrics.forEach((m, i) => {
+      const x = M + i * colW;
+      if (i > 0) {
+        doc.setDrawColor(LINE[0], LINE[1], LINE[2]);
+        doc.line(x, y + 3, x, y + 15);
+      }
+      const pad = i === 0 ? 0 : 4;
+      font(7.5);
+      color(MUTED);
+      doc.text(pdfText(m.label), x + pad, y + 6.5);
+      font(12, 'bold');
+      color(INK);
+      doc.text(pdfText(m.value), x + pad, y + 13, { maxWidth: colW - pad - 2 });
+    });
+    y += 18;
+    rule(y);
+    y += 8;
+  }
+
+  /* ---- Sections ---- */
   renderSections.forEach((section, sIdx) => {
-    // Section heading (skipped for the unnamed single-table fallback)
+    const head = section.tableHeaders.map((h) => cleanHeader(pdfText(h)));
+    const body = (section.tableData || []).map((r) => r.map((c) => cleanCell(pdfText(c))));
+
     if (section.heading) {
-      if (sIdx > 0) y += 6;
-      if (y + 14 > pageBottom - 20) {
+      if (sIdx > 0) y += 4;
+      if (y + 20 > pageH - 22) {
         doc.addPage();
         y = 20;
       }
-      doc.setFillColor(primaryR, primaryG, primaryB);
-      doc.roundedRect(14, y, 182, 8, 1.5, 1.5, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFontSize(9);
-      doc.setFont('helvetica', 'bold');
-      doc.text(section.heading.toUpperCase(), 18, y + 5.4);
-      y += 11;
+      font(10.5, 'bold');
+      color(INK);
+      doc.text(pdfText(section.heading), M, y);
+      y += 4;
     }
 
-    if (!section.tableData || section.tableData.length === 0) {
-      doc.setTextColor(148, 163, 184);
-      doc.setFontSize(8);
-      doc.setFont('helvetica', 'italic');
-      doc.text('No records in the selected audit period / scope.', 16, y + 2);
-      y += 8;
+    if (body.length === 0) {
+      font(8.5);
+      color(FAINT);
+      doc.text('Nothing recorded for this period.', M, y + 4);
+      y += 10;
       return;
     }
 
-    autoTable(doc, {
-      startY: y,
-      head: [section.tableHeaders],
-      body: section.tableData,
-      margin: { left: 14, right: 14, bottom: 25 },
-      styles: {
-        fontSize: 7.5,
-        cellPadding: 2,
-        font: 'helvetica',
-        textColor: [30, 41, 59],
-        lineColor: [226, 232, 240],
-        lineWidth: 0.1
-      },
-      headStyles: {
-        fillColor: [primaryR, primaryG, primaryB],
-        textColor: [255, 255, 255],
-        fontStyle: 'bold',
-        fontSize: 8,
-        halign: 'left'
-      },
-      alternateRowStyles: { fillColor: [248, 250, 252] },
-      didDrawPage: drawFooter
+    // Right-align columns that hold numbers or money
+    const numericCols = head.map((_, c) => {
+      const cells = body.map((r) => r[c] || '').filter((v) => v.trim() !== '');
+      return cells.length > 0 && cells.filter(isNumericCell).length / cells.length >= 0.7;
+    });
+    // Add a total row when the caller didn't, summing money and count columns
+    const hasTotal = body.some((r) => isTotalRow(r));
+    if (!hasTotal && body.length > 1 && head.length > 2 && !numericCols[0]) {
+      const sums = head.map((h, c) => (c > 0 && numericCols[c] && SUMMABLE.test(h) && !NOT_SUMMABLE.test(h) ? c : -1));
+      if (sums.some((c) => c > 0)) {
+        const money = (c: number) => body.some((r) => /Tk/.test(r[c] || ''));
+        body.push(
+          head.map((_, c) => {
+            if (c === 0) return 'Total';
+            if (sums[c] < 0) return '';
+            const t = body.reduce((acc, r) => acc + toNumber(r[c] || ''), 0);
+            const txt = Math.abs(Math.round(t)).toLocaleString('en-US');
+            return money(c) ? `${t < 0 ? '-' : ''}Tk ${txt}` : `${t < 0 ? '-' : ''}${txt}`;
+          })
+        );
+      }
+    }
+
+    // Numbers and dates never break across lines
+    const DATE = /^\d{1,2} [A-Z][a-z]{2} \d{4}$|^\d{2}\/\d{2}\/\d{4}$/;
+    const dateCols = head.map((_, c) => {
+      const cells = body.map((r) => r[c] || '').filter((v) => v.trim() !== '');
+      return cells.length > 0 && cells.filter((v) => DATE.test(v.trim())).length / cells.length >= 0.7;
+    });
+    const columnStyles: Record<number, { halign?: 'right'; cellWidth?: 'wrap' }> = {};
+    numericCols.forEach((n, c) => {
+      if (n) columnStyles[c] = { halign: 'right', cellWidth: 'wrap' };
+      else if (dateCols[c]) columnStyles[c] = { cellWidth: 'wrap' };
     });
 
-    y = ((doc as any).lastAutoTable?.finalY || y) + 4;
+    autoTable(doc, {
+      startY: y,
+      head: [head],
+      body,
+      theme: 'plain',
+      margin: { left: M, right: M, top: 18, bottom: 20 },
+      styles: {
+        font: 'helvetica',
+        fontSize: 8,
+        textColor: BODY,
+        cellPadding: { top: 2.2, bottom: 2.2, left: 2, right: 2 },
+        overflow: 'linebreak',
+        valign: 'top'
+      },
+      headStyles: {
+        fontStyle: 'bold',
+        fontSize: 7.5,
+        textColor: MUTED,
+        fillColor: false as unknown as RGB
+      },
+      columnStyles,
+      didParseCell: (data) => {
+        if (data.section === 'head' && numericCols[data.column.index]) data.cell.styles.halign = 'right';
+        if (data.section === 'body' && isTotalRow(data.row.raw as string[])) {
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.textColor = INK;
+          data.cell.styles.fillColor = SOFT;
+        }
+      },
+      didDrawCell: (data) => {
+        const { cell } = data;
+        const c = data.section === 'head' ? LINE : ROW_LINE;
+        doc.setDrawColor(c[0], c[1], c[2]);
+        doc.setLineWidth(data.section === 'head' ? 0.3 : 0.15);
+        doc.line(cell.x, cell.y + cell.height, cell.x + cell.width, cell.y + cell.height);
+      }
+    });
+
+    y = ((doc as any).lastAutoTable?.finalY || y) + 6;
   });
 
-  // Add Formal Signatures on the last page if space allows
-  const finalY = (doc as any).lastAutoTable?.finalY || y + 50;
-  const pageHeight = doc.internal.pageSize.height;
-
-  let sigY = finalY + 20;
-  if (sigY + 25 > pageHeight - 15) {
-    doc.addPage();
-    sigY = 30;
+  /* ---- Sign-off ---- */
+  if (signatures) {
+    let sigY = y + 18;
+    if (sigY + 12 > pageH - 20) {
+      doc.addPage();
+      sigY = 40;
+    }
+    doc.setDrawColor(FAINT[0], FAINT[1], FAINT[2]);
+    doc.setLineWidth(0.25);
+    doc.line(M, sigY, M + 55, sigY);
+    doc.line(PAGE_W - M - 55, sigY, PAGE_W - M, sigY);
+    font(8);
+    color(MUTED);
+    doc.text(pdfText(`Prepared by ${generatedBy}`), M, sigY + 5);
+    doc.text('Approved by', PAGE_W - M - 55, sigY + 5);
   }
 
-  doc.setDrawColor(148, 163, 184);
-  doc.setLineWidth(0.3);
+  /* ---- Footer on every page, with the real page count ---- */
+  const pages = doc.getNumberOfPages();
+  for (let p = 1; p <= pages; p++) {
+    doc.setPage(p);
+    rule(pageH - 13, LINE, 0.2);
+    font(7.5);
+    color(FAINT);
+    doc.text(pdfText(`${biz.name}, ${title}`), M, pageH - 8);
+    doc.text(`Page ${p} of ${pages}`, PAGE_W - M, pageH - 8, { align: 'right' });
+  }
 
-  // Left Signature: Prepared By
-  doc.line(20, sigY, 70, sigY);
-  doc.setFontSize(8);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(71, 85, 105);
-  doc.text('Prepared By (Accounts Officer)', 20, sigY + 5);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`Staff: ${generatedBy}`, 20, sigY + 9);
-
-  // Right Signature: Managing Director / Proprietor
-  doc.line(140, sigY, 190, sigY);
-  doc.setFont('helvetica', 'bold');
-  doc.text('Approved By (Proprietor)', 140, sigY + 5);
-  doc.setFont('helvetica', 'normal');
-  doc.text('Amanot Group Management', 140, sigY + 9);
-
-  // Save Document
-  const cleanTitle = title.replace(/[^a-zA-Z0-9]/g, '_');
-  const outName = fileName || `Amanot_Report_${cleanTitle}_${new Date().toISOString().slice(0, 10)}.pdf`;
-  doc.save(outName);
+  const cleanTitle = title.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+  doc.save(fileName || `Amanot_${cleanTitle}_${new Date().toISOString().slice(0, 10)}.pdf`);
 };

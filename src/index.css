@@ -275,3 +275,126 @@ html {
 .admin-shell {
   zoom: var(--admin-zoom);
 }
+
+/* ===================== Reports & Audit reports ===================== */
+.admin-shell main .rpt .rpt-input,
+.admin-shell main .rpt .rpt-tools :is(input, select) {
+  height: 34px;
+  background: #fff;
+  border: 1px solid #e6e7ea;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 400;
+  color: #16181d;
+}
+.admin-shell main .rpt .rpt-tools input[type='text'] { padding-left: 2.1rem; }
+.admin-shell main .rpt .rpt-tools .relative > svg { top: 50%; transform: translateY(-50%); }
+.admin-shell main .rpt .rpt-btn {
+  background: #fff;
+  border: 1px solid #e6e7ea;
+  color: #16181d;
+}
+.admin-shell main .rpt .rpt-btn:hover { background: #f6f7f9; }
+.admin-shell main .rpt .rpt-btn-primary { background: #2e3192; border-color: #2e3192; color: #fff; }
+.admin-shell main .rpt .rpt-btn-primary:hover { background: #262879; }
+.admin-shell main .rpt .rpt-rail-item:hover:not([aria-current]) { background: #f3f4f6; }
+.admin-shell main .rpt :is(.rpt-seg, .rpt-rail-item, .rpt-btn):focus-visible { outline: 2px solid #4f53c8; outline-offset: 2px; }
+.admin-shell main .rpt .rpt-figures > * + * { border-left: 1px solid #e6e7ea; }
+@media (max-width: 640px) {
+  .admin-shell main .rpt .rpt-figures { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .admin-shell main .rpt .rpt-figures > :nth-child(odd) { border-left: 0; }
+  .admin-shell main .rpt .rpt-figures > :nth-child(n + 3) { border-top: 1px solid #e6e7ea; }
+}
+
+/* Table panels */
+.admin-shell main .rpt .rpt-body .overflow-x-auto {
+  background: #fff;
+  border: 1px solid #e6e7ea;
+  border-radius: 12px;
+}
+.admin-shell main .rpt .rpt-body .overflow-x-auto .overflow-x-auto { border: 0; border-radius: 0; }
+.admin-shell main .rpt .rpt-body table { font-size: 13px; color: #16181d; }
+.admin-shell main .rpt .rpt-body thead,
+.admin-shell main .rpt .rpt-body thead tr {
+  background: #fafafb !important;
+  color: #6b7280 !important;
+  border: 0;
+}
+.admin-shell main .rpt .rpt-body th {
+  padding: 10px 14px !important;
+  font-size: 12.5px;
+  font-weight: 500 !important;
+  color: #6b7280 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  white-space: nowrap;
+  border-bottom: 1px solid #e6e7ea;
+  background: transparent !important;
+}
+.admin-shell main .rpt .rpt-body td {
+  padding: 10px 14px !important;
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+.admin-shell main .rpt .rpt-body tbody tr { border-top: 1px solid #f0f1f3; }
+.admin-shell main .rpt .rpt-body tbody tr:first-child { border-top: 0; }
+.admin-shell main .rpt .rpt-body tbody > tr:hover { background: #fafafb; }
+.admin-shell main .rpt .rpt-body :is(tbody, thead) { --tw-divide-y-reverse: 0; }
+.admin-shell main .rpt .rpt-body tbody > * + * { border-top-color: #f0f1f3 !important; }
+.admin-shell main .rpt .rpt-body tfoot,
+.admin-shell main .rpt .rpt-body tfoot tr {
+  background: #fafafb !important;
+  border-top: 1px solid #e6e7ea;
+  font-weight: 600;
+  color: #16181d !important;
+}
+.admin-shell main .rpt .rpt-body td:is(.font-bold, .font-extrabold, .font-black, .font-semibold),
+.admin-shell main .rpt .rpt-body td :is(.font-bold, .font-extrabold, .font-black, .font-semibold) { font-weight: 450; }
+.admin-shell main .rpt .rpt-body tbody td:first-child:is(.font-bold, .font-extrabold, .font-black, .font-semibold),
+.admin-shell main .rpt .rpt-body tbody td:first-child :is(.font-bold, .font-extrabold, .font-black, .font-semibold) { font-weight: 550; }
+.admin-shell main .rpt .rpt-body tfoot td { font-weight: 600 !important; }
+.admin-shell main .rpt .rpt-body :is(td, th) :is(.text-xs, .text-sm) { font-size: inherit; }
+.admin-shell main .rpt .rpt-body td :is(.text-\[9px\], .text-\[10px\], .text-\[11px\]) { font-size: 12px; }
+
+/* One ink colour for ids, names and amounts; red and green only for money direction */
+.admin-shell main .rpt .rpt-body :is(td, h3, p, span) :is(
+  [class*='text-blue-'], [class*='text-purple-'], [class*='text-indigo-'], [class*='text-violet-'],
+  [class*='text-slate-9'], [class*='text-slate-8'], [class*='text-cyan-'], [class*='text-teal-']
+),
+.admin-shell main .rpt .rpt-body td:is(
+  [class*='text-blue-'], [class*='text-purple-'], [class*='text-indigo-'], [class*='text-violet-'], [class*='text-slate-9'], [class*='text-slate-8']
+) { color: #16181d !important; }
+.admin-shell main .rpt .rpt-body td:is([class*='text-rose-'], [class*='text-red-'], [class*='text-emerald-'], [class*='text-green-']),
+.admin-shell main .rpt .rpt-body td :is(span, p, strong):is([class*='text-rose-'], [class*='text-red-'], [class*='text-emerald-'], [class*='text-green-']):not([class*='px-']) { color: #16181d !important; }
+
+/* Tags (status, branch, type): small, sentence case, quiet */
+.admin-shell main .rpt .rpt-body td span[class*='px-'][class*='rounded'] {
+  display: inline-block;
+  padding: 1px 8px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  font-size: 11.5px !important;
+  font-weight: 500 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  background: #f3f4f6 !important;
+  color: #374151 !important;
+  white-space: nowrap;
+}
+.admin-shell main .rpt .rpt-body td span[class*='px-'][class*='rounded']::first-letter { text-transform: uppercase; }
+.admin-shell main .rpt .rpt-body td span[class*='px-'][class*='rounded']:is([class*='bg-emerald-'], [class*='bg-green-']) { background: #ecfdf3 !important; color: #067647 !important; }
+.admin-shell main .rpt .rpt-body td span[class*='px-'][class*='rounded']:is([class*='bg-rose-'], [class*='bg-red-']) { background: #fef3f2 !important; color: #b42318 !important; }
+.admin-shell main .rpt .rpt-body td span[class*='px-'][class*='rounded']:is([class*='bg-amber-'], [class*='bg-yellow-'], [class*='bg-orange-']) { background: #fffaeb !important; color: #b54708 !important; }
+.admin-shell main .rpt .rpt-body td div[class*='bg-slate-50'][class*='rounded'] { background: transparent; border: 0; padding: 0; }
+
+/* Leftover coloured rows and blocks */
+.admin-shell main .rpt .rpt-body tr[class*='bg-rose-'] { background: transparent; }
+.admin-shell main .rpt .rpt-body :is(h3) { font-size: 14px; font-weight: 600; color: #16181d; text-transform: none; letter-spacing: 0; }
+.admin-shell main .rpt .rpt-body :is(h3) > svg { display: none; }
+.admin-shell main .rpt .rpt-body > div[class*='border-dashed'],
+.admin-shell main .rpt .rpt-body div[class*='border-dashed'] {
+  background: #fff;
+  border: 1px solid #e6e7ea;
+  border-radius: 12px;
+}
+.admin-shell main .rpt .rpt-body div[class*='border-dashed'] > svg { display: none; }

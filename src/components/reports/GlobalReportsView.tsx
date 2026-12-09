@@ -36,10 +36,48 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { generateBrandedReportPDF } from '../../utils/reportPdfGenerator';
+import { generateBrandedReportPDF, ReportPdfOptions } from '../../utils/reportPdfGenerator';
+import { buildStatementEntries, buildStatementTotals, STATEMENT_TYPE_LABEL } from '../../utils/unifiedStatement';
 import { formatDate } from '../../utils/formatDate';
 import { paymentModeLabel, splitBreakdownText } from '../../utils/paymentLabel';
 import { UnifiedStatementView } from './UnifiedStatementView';
+import {
+  RC,
+  PERIODS,
+  PeriodMode,
+  periodText,
+  scopeText,
+  Segmented,
+  DateRange,
+  ToolButton,
+  ReportRail,
+  RailGroup,
+  ReportHeader,
+  FigureStrip,
+  FigureItem,
+  StatementRow,
+  total,
+  taka
+} from './reportUi';
+
+type ReportType =
+  | 'profit_loss'
+  | 'customer_returns'
+  | 'stock_adjustments'
+  | 'sales'
+  | 'product_profit'
+  | 'purchases'
+  | 'expenses'
+  | 'cash_flow'
+  | 'installment_ledger'
+  | 'receivables'
+  | 'stocks'
+  | 'category_sales'
+  | 'referral_sales'
+  | 'sr_sales'
+  | 'wholesale_sales'
+  | 'statement';
+
 
 export const GlobalReportsView: React.FC = () => {
   const {
@@ -58,26 +96,9 @@ export const GlobalReportsView: React.FC = () => {
     currentUser
   } = useApp();
 
-  const [selectedReportType, setSelectedReportType] = useState<
-    | 'profit_loss'
-    | 'customer_returns'
-    | 'stock_adjustments'
-    | 'sales'
-    | 'product_profit'
-    | 'purchases'
-    | 'expenses'
-    | 'cash_flow'
-    | 'installment_ledger'
-    | 'receivables'
-    | 'stocks'
-    | 'category_sales'
-    | 'referral_sales'
-    | 'sr_sales'
-    | 'wholesale_sales'
-    | 'statement'
-  >('profit_loss');
+  const [selectedReportType, setSelectedReportType] = useState<ReportType>('profit_loss');
 
-  const [businessScope, setBusinessScope] = useState<'all' | BusinessType>(activeBusiness);
+  const businessScope = activeBusiness; // follows the business switch in the top bar
 
   // Date Filter Range
   const [dateMode, setDateMode] = useState<'today' | 'this_week' | 'this_month' | 'this_quarter' | 'this_year' | 'custom' | 'all'>('this_month');
@@ -831,15 +852,26 @@ export const GlobalReportsView: React.FC = () => {
     XLSX.writeFile(wb, `Audit_Report_${dateMode}_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
-  const getDateFilterLabel = () => {
-    if (dateMode === 'today') return `Today (${todayStr})`;
-    if (dateMode === 'this_month') return `This Month (${thisMonthPrefix})`;
-    if (dateMode === 'this_year') return `This Year (${thisYearPrefix})`;
-    if (dateMode === 'custom') return `Custom Range (${fromDate} to ${toDate})`;
-    return 'All Time History';
-  };
+  const getDateFilterLabel = () => periodText(dateMode, fromDate, toDate);
 
   const handleExportPDF = () => {
+    const money = (n: number) => taka(n);
+    const base = {
+      businessScope,
+      dateFilterText: getDateFilterLabel(),
+      generatedBy: currentUser.name,
+      settings,
+      fileName: `Amanot_${reportTitle.replace(/[^a-zA-Z0-9]+/g, '_')}_${todayStr}.pdf`
+    };
+    // Every report PDF uses the on-screen title and the same key figures as the screen.
+    const brandedPdf = (o: Omit<ReportPdfOptions, 'title'> & { title?: string }) =>
+      generateBrandedReportPDF({
+        ...o,
+        fileName: base.fileName,
+        title: reportTitle,
+        subtitle: undefined,
+        summaryMetrics: figures.map((f) => ({ label: f.label, value: f.value }))
+      });
     const periodText = getDateFilterLabel();
     const scopeName =
       businessScope === 'all'
@@ -849,7 +881,7 @@ export const GlobalReportsView: React.FC = () => {
         : 'Amanot Enterprise';
 
     if (selectedReportType === 'profit_loss') {
-      generateBrandedReportPDF({
+      brandedPdf({
         title: 'Formal Income Statement (Profit & Loss Audit)',
         subtitle: `Scope: ${scopeName}`,
         businessScope,
@@ -862,22 +894,12 @@ export const GlobalReportsView: React.FC = () => {
           { label: 'Operating Expenses', value: `BDT ${totalOperatingExpenses.toLocaleString()}` },
           { label: 'Net Operating Profit', value: `BDT ${netOperatingProfit.toLocaleString()}` }
         ],
-        tableHeaders: ['Accounting Line Item', 'Financial Particulars', 'Amount (BDT)'],
-        tableData: [
-          ['1. Gross Invoiced Sales', 'Total Invoices Issued', grossInvoicedRevenue.toLocaleString()],
-          ['Discounts Allowed (-)', 'Customer Discounts', `-${totalDiscountsAllowed.toLocaleString()}`],
-          ['Net Sales Revenue', 'Gross Revenue - Discounts - Returns', netRevenue.toLocaleString()],
-          ['2. Cost of Goods Sold (COGS)', 'Purchase Cost of Inventory Sold', totalCOGS.toLocaleString()],
-          ['Gross Operating Profit', 'Net Revenue - COGS', grossProfit.toLocaleString()],
-          ['3. Operating Expenses (OPEX)', 'Shop Rent, Utility, Salaries, Freight', totalOperatingExpenses.toLocaleString()],
-          ['Stock Variance & Damage Loss', 'Damaged items and stock audit decreases', `-${totalDamageLossAmount.toLocaleString()}`],
-          ['Referral Payouts (SP Discount)', 'Special discounts absorbed as referral expense', `-${totalReferralExpense.toLocaleString()}`],
-          ['NET OPERATING PROFIT', 'Final Bottom Line Profit', netOperatingProfit.toLocaleString()]
-        ],
+        tableHeaders: ['', 'Amount'],
+        tableData: profitLossRows,
         fileName: `Amanot_Profit_Loss_${businessScope}_${todayStr}.pdf`
       });
     } else if (selectedReportType === 'sr_sales') {
-      generateBrandedReportPDF({
+      brandedPdf({
         title: 'Sales by SR (Sales Representative)',
         subtitle: `Scope: ${scopeName}`,
         businessScope,
@@ -894,7 +916,7 @@ export const GlobalReportsView: React.FC = () => {
         fileName: `Amanot_Sales_by_SR_${businessScope}_${todayStr}.pdf`
       });
     } else if (selectedReportType === 'customer_returns') {
-      generateBrandedReportPDF({
+      brandedPdf({
         title: 'Customer Sales Returns & Refunds Log Report',
         subtitle: `Total Returns: ${filteredCustomerReturns.length}`,
         businessScope,
@@ -918,7 +940,7 @@ export const GlobalReportsView: React.FC = () => {
         fileName: `Amanot_Customer_Returns_${todayStr}.pdf`
       });
     } else if (selectedReportType === 'stock_adjustments') {
-      generateBrandedReportPDF({
+      brandedPdf({
         title: 'Stock Adjustments & Damage Loss Audit Report',
         subtitle: `Adjustments: ${filteredStockAdjustments.length} | Damages: ${filteredDamageLogs.length}`,
         businessScope,
@@ -962,7 +984,7 @@ export const GlobalReportsView: React.FC = () => {
         fileName: `Amanot_Stock_Adjustments_Damage_${todayStr}.pdf`
       });
     } else if (selectedReportType === 'category_sales') {
-      generateBrandedReportPDF({
+      brandedPdf({
         title: 'Product Category Wise Sales Performance Report',
         subtitle: `Active Categories: ${categorySalesDetailedList.length}`,
         businessScope,
@@ -983,7 +1005,7 @@ export const GlobalReportsView: React.FC = () => {
         fileName: `Amanot_Category_Sales_${todayStr}.pdf`
       });
     } else if (selectedReportType === 'sales') {
-      generateBrandedReportPDF({
+      brandedPdf({
         title: 'Detailed Sales & Invoicing Audit Report',
         subtitle: `Total Invoices: ${auditedSalesList.length}`,
         businessScope,
@@ -1014,7 +1036,7 @@ export const GlobalReportsView: React.FC = () => {
         fileName: `Amanot_Sales_Audit_${todayStr}.pdf`
       });
     } else if (selectedReportType === 'wholesale_sales') {
-      generateBrandedReportPDF({
+      brandedPdf({
         title: 'Wholesale Sales & Buyer Outstanding Report',
         subtitle: `Wholesale Invoices: ${wholesaleSalesList.length} | Buyers: ${wholesaleCustomerSummary.length}`,
         businessScope,
@@ -1039,7 +1061,7 @@ export const GlobalReportsView: React.FC = () => {
         fileName: `Amanot_Wholesale_Sales_${todayStr}.pdf`
       });
     } else if (selectedReportType === 'product_profit') {
-      generateBrandedReportPDF({
+      brandedPdf({
         title: 'Product-Wise Sales & Gross Profitability Audit',
         subtitle: `Audited Products: ${productProfitList.length}`,
         businessScope,
@@ -1061,7 +1083,7 @@ export const GlobalReportsView: React.FC = () => {
         fileName: `Amanot_Product_Profit_${todayStr}.pdf`
       });
     } else if (selectedReportType === 'purchases') {
-      generateBrandedReportPDF({
+      brandedPdf({
         title: 'Purchase Orders & Supplier Procurement Audit',
         subtitle: `Total Orders: ${auditedPurchaseOrdersList.length}`,
         businessScope,
@@ -1102,7 +1124,7 @@ export const GlobalReportsView: React.FC = () => {
         fileName: `Amanot_Purchase_Orders_${todayStr}.pdf`
       });
     } else if (selectedReportType === 'expenses') {
-      generateBrandedReportPDF({
+      brandedPdf({
         title: 'Business Expense Voucher Audit Log',
         subtitle: `Total Expense Vouchers: ${auditedExpensesList.length}`,
         businessScope,
@@ -1123,7 +1145,7 @@ export const GlobalReportsView: React.FC = () => {
         fileName: `Amanot_Expenses_Audit_${todayStr}.pdf`
       });
     } else if (selectedReportType === 'stocks') {
-      generateBrandedReportPDF({
+      brandedPdf({
         title: 'Inventory Stock Valuation & Quantity Audit Report',
         subtitle: `Total Products in Stock: ${filteredProducts.length}`,
         businessScope,
@@ -1150,301 +1172,330 @@ export const GlobalReportsView: React.FC = () => {
         ]),
         fileName: `Amanot_Stock_Valuation_${todayStr}.pdf`
       });
-    } else {
-      generateBrandedReportPDF({
-        title: `${selectedReportType.replace('_', ' ').toUpperCase()} AUDIT REPORT`,
-        subtitle: `Audit Scope: ${scopeName}`,
-        businessScope,
-        dateFilterText: periodText,
-        generatedBy: currentUser.name,
-        settings,
-        tableHeaders: ['Report Module', 'Date Range', 'Branch', 'Generated On'],
-        tableData: [[selectedReportType, periodText, scopeName, todayStr]],
-        fileName: `Amanot_${selectedReportType}_${todayStr}.pdf`
+    } else if (selectedReportType === 'cash_flow') {
+      brandedPdf({
+        ...base,
+        tableHeaders: ['', 'Amount'],
+        tableData: [
+          ['Cash sales', money(periodPosCashTotal)],
+          ['Installment down payments', money(periodDownPaymentTotal)],
+          ['Installments collected', money(periodEmiCollectionTotal)],
+          ['Total money in', money(totalCashInflow)],
+          ['Paid to suppliers', money(-totalStockProcurementOutflow)],
+          ['Expenses paid', money(-totalOperatingExpenses)],
+          ['Total money out', money(-(totalStockProcurementOutflow + totalOperatingExpenses))],
+          ['Net cash', money(netCashFlow)]
+        ]
+      });
+    } else if (selectedReportType === 'receivables') {
+      const owing = customers.filter((c) => c.currentDue > 0).sort((a, b) => b.currentDue - a.currentDue);
+      brandedPdf({
+        ...base,
+        tableHeaders: ['Customer', 'Phone', 'Purchases', 'Due'],
+        tableData: [
+          ...owing.map((c) => [c.name, c.phone, money(c.totalPurchases), money(c.currentDue)]),
+          ['Total', '', money(total(owing.map((c) => c.totalPurchases))), money(total(owing.map((c) => c.currentDue)))]
+        ]
+      });
+    } else if (selectedReportType === 'installment_ledger') {
+      brandedPdf({
+        ...base,
+        tableHeaders: ['Paid on', 'Invoice', 'Customer', 'Installment', 'Paid by', 'Amount'],
+        tableData: [
+          ...filteredInstallmentCollections.map((c) => [
+            formatDate(c.paidDate),
+            c.invoiceId,
+            c.customerName,
+            `#${c.installmentNo}`,
+            paymentModeLabel(c.paymentMode as any),
+            money(c.amountPaid)
+          ]),
+          ['Total', '', '', '', '', money(periodEmiCollectionTotal)]
+        ]
+      });
+    } else if (selectedReportType === 'referral_sales') {
+      brandedPdf({
+        ...base,
+        tableHeaders: ['Referral', 'Invoices', 'Sales', 'Payout', 'Net'],
+        tableData: [
+          ...referralByPerson.map((r) => [r.name, String(r.invoiceCount), money(r.gross), money(r.payout), money(r.gross - r.payout)]),
+          [
+            'Total',
+            String(total(referralByPerson.map((r) => r.invoiceCount))),
+            money(referralTotals.referralGross),
+            money(referralTotals.referralExpense),
+            money(referralTotals.referralNet)
+          ]
+        ]
+      });
+    } else if (selectedReportType === 'statement') {
+      const input = {
+        sales: filteredSales,
+        purchaseOrders: filteredPurchaseOrders,
+        expenses: filteredExpenses,
+        customerReturns: filteredCustomerReturns,
+        damageLogs: filteredDamageLogs
+      };
+      const entries = buildStatementEntries(input);
+      const t = buildStatementTotals(input);
+      brandedPdf({
+        ...base,
+        sections: [
+          {
+            heading: 'Summary',
+            tableHeaders: ['', 'Amount'],
+            tableData: [
+              ['Net sales', money(t.netSales)],
+              ['Cost of goods sold', money(-t.totalCOGS)],
+              ['Gross profit', money(t.grossProfit)],
+              ['Purchases', money(-t.totalPurchase)],
+              ['Expenses', money(-t.totalExpense)],
+              ['Damaged stock', money(-t.totalDamage)],
+              ['Net profit', money(t.netProfit)]
+            ]
+          },
+          {
+            heading: 'Transactions',
+            tableHeaders: ['Date', 'Type', 'Reference', 'Details', 'In', 'Out', 'Balance'],
+            tableData: [
+              ...entries.map((e) => [
+                formatDate(e.date),
+                STATEMENT_TYPE_LABEL[e.type],
+                e.reference,
+                e.particulars,
+                e.credit ? money(e.credit) : '',
+                e.debit ? money(e.debit) : '',
+                money(e.balance)
+              ]),
+              ['Total', '', '', '', money(t.totalCredit), money(t.totalDebit), money(t.netMovement)]
+            ]
+          }
+        ]
       });
     }
   };
 
+  const reportGroups: RailGroup<ReportType>[] = [
+    {
+      name: 'Summary',
+      items: [
+        { id: 'profit_loss', label: 'Profit and loss' },
+        { id: 'cash_flow', label: 'Cash flow' },
+        { id: 'statement', label: 'Full statement' }
+      ]
+    },
+    {
+      name: 'Sales',
+      items: [
+        { id: 'sales', label: 'Sales' },
+        { id: 'product_profit', label: 'Sales by product' },
+        { id: 'category_sales', label: 'Sales by category' },
+        { id: 'sr_sales', label: 'Sales by SR' },
+        { id: 'referral_sales', label: 'Referral sales' },
+        { id: 'wholesale_sales', label: 'Wholesale' },
+        { id: 'customer_returns', label: 'Returns' }
+      ]
+    },
+    {
+      name: 'Money owed',
+      items: [
+        { id: 'receivables', label: 'Customer dues' },
+        { id: 'installment_ledger', label: 'Installments' }
+      ]
+    },
+    {
+      name: 'Stock and costs',
+      items: [
+        { id: 'stocks', label: 'Stock value' },
+        { id: 'purchases', label: 'Purchases' },
+        { id: 'stock_adjustments', label: 'Stock adjustments' },
+        { id: 'expenses', label: 'Expenses' }
+      ]
+    }
+  ];
+  const reportTitle = reportGroups.flatMap((g) => g.items).find((i) => i.id === selectedReportType)?.label || 'Report';
+  const periodLabel = periodText(dateMode, fromDate, toDate);
+  const pct = (part: number, whole: number) => (whole ? `${((part / whole) * 100).toFixed(1)}% of net sales` : undefined);
+
+  const figures: FigureItem[] = (() => {
+    switch (selectedReportType) {
+      case 'profit_loss':
+        return [
+          { label: 'Net sales', value: taka(netRevenue) },
+          { label: 'Gross profit', value: taka(grossProfit), sub: pct(grossProfit, netRevenue) },
+          { label: 'Expenses', value: taka(totalOperatingExpenses) },
+          { label: 'Net profit', value: taka(netOperatingProfit), tone: netOperatingProfit < 0 ? 'loss' : 'gain', sub: pct(netOperatingProfit, netRevenue) }
+        ];
+      case 'cash_flow':
+        return [
+          { label: 'Money in', value: taka(totalCashInflow) },
+          { label: 'Money out', value: taka(totalStockProcurementOutflow + totalOperatingExpenses) },
+          { label: 'Net cash', value: taka(netCashFlow), tone: netCashFlow < 0 ? 'loss' : 'gain' }
+        ];
+      case 'sales':
+        return [
+          { label: 'Sales', value: taka(total(auditedSalesList.map((s) => s.grandTotal))), sub: `${auditedSalesList.length} invoices` },
+          { label: 'Collected', value: taka(total(auditedSalesList.map((s) => s.paidAmount))) },
+          { label: 'Still due', value: taka(total(auditedSalesList.map((s) => s.dueAmount))) },
+          { label: 'Cost of goods', value: taka(total(auditedSalesList.map((s) => s.totalCost))) }
+        ];
+      case 'product_profit':
+        return [
+          { label: 'Units sold', value: total(productProfitList.map((p) => p.qty)).toLocaleString() },
+          { label: 'Sales', value: taka(total(productProfitList.map((p) => p.rev))) },
+          { label: 'Cost', value: taka(total(productProfitList.map((p) => p.cost))) },
+          { label: 'Profit', value: taka(total(productProfitList.map((p) => p.profit))) }
+        ];
+      case 'category_sales':
+        return [
+          { label: 'Units sold', value: total(categorySalesDetailedList.map((c) => c.unitsSold)).toLocaleString(), sub: `${categorySalesDetailedList.length} categories` },
+          { label: 'Sales', value: taka(total(categorySalesDetailedList.map((c) => c.grossRevenue))) },
+          { label: 'Cost', value: taka(total(categorySalesDetailedList.map((c) => c.cogs))) },
+          { label: 'Profit', value: taka(total(categorySalesDetailedList.map((c) => c.netProfit))) }
+        ];
+      case 'sr_sales':
+        return [
+          { label: 'SRs', value: String(salesBySr.filter((r) => r.name !== 'No SR chosen').length) },
+          { label: 'Invoices', value: total(salesBySr.map((r) => r.invoices)).toLocaleString() },
+          { label: 'Net sales', value: taka(total(salesBySr.map((r) => r.net))) },
+          { label: 'Collected', value: taka(total(salesBySr.map((r) => r.collected))) }
+        ];
+      case 'referral_sales':
+        return [
+          { label: 'Regular sales', value: taka(referralTotals.regularRevenue), sub: `${regularSales.length} invoices` },
+          { label: 'Sales with referral', value: taka(referralTotals.referralGross), sub: `${referralSales.length} invoices` },
+          { label: 'Referral payouts', value: taka(referralTotals.referralExpense) },
+          { label: 'Net after payouts', value: taka(referralTotals.netRevenue) }
+        ];
+      case 'wholesale_sales':
+        return [
+          { label: 'Sales', value: taka(total(wholesaleSalesList.map((s) => s.grandTotal))), sub: `${wholesaleSalesList.length} invoices` },
+          { label: 'Collected', value: taka(total(wholesaleSalesList.map((s) => s.paidAmount))) },
+          { label: 'Still due', value: taka(total(wholesaleSalesList.map((s) => s.dueAmount))) },
+          { label: 'Buyers', value: String(wholesaleCustomerSummary.length) }
+        ];
+      case 'customer_returns':
+        return [
+          { label: 'Returns', value: String(filteredCustomerReturns.length) },
+          { label: 'Refunded', value: taka(totalCustomerReturnsAmount) }
+        ];
+      case 'receivables':
+        return [
+          { label: 'Customers owe', value: taka(total(customers.map((c) => (c.currentDue > 0 ? c.currentDue : 0)))) },
+          { label: 'Customers with dues', value: String(customers.filter((c) => c.currentDue > 0).length) },
+          { label: 'Installment balance', value: taka(totalFinancedEmiBalance) }
+        ];
+      case 'installment_ledger':
+        return [
+          { label: 'Installments collected', value: taka(periodEmiCollectionTotal), sub: `${filteredInstallmentCollections.length} payments` },
+          { label: 'Down payments', value: taka(periodDownPaymentTotal) },
+          { label: 'Balance outstanding', value: taka(totalFinancedEmiBalance) },
+          { label: 'Overdue', value: taka(totalOverdueEmiAmount), tone: totalOverdueEmiAmount > 0 ? 'loss' : undefined }
+        ];
+      case 'stocks':
+        return [
+          { label: 'Products', value: filteredProducts.length.toLocaleString() },
+          { label: 'Units in stock', value: total(filteredProducts.map((p) => p.stockQty)).toLocaleString() },
+          { label: 'Value at cost', value: taka(total(filteredProducts.map((p) => p.stockQty * p.costPrice))) },
+          { label: 'Value at retail', value: taka(total(filteredProducts.map((p) => p.stockQty * p.retailPrice))) }
+        ];
+      case 'purchases':
+        return [
+          { label: 'Orders', value: auditedPurchaseOrdersList.length.toLocaleString() },
+          { label: 'Purchased', value: taka(total(auditedPurchaseOrdersList.map((po) => po.totalCost))) },
+          { label: 'Paid', value: taka(total(auditedPurchaseOrdersList.map((po) => po.paidAmount))) },
+          { label: 'Due to suppliers', value: taka(total(auditedPurchaseOrdersList.map((po) => po.totalCost - po.paidAmount))) }
+        ];
+      case 'stock_adjustments':
+        return [
+          { label: 'Adjustments', value: String(filteredStockAdjustments.length) },
+          { label: 'Damaged items', value: String(filteredDamageLogs.length) },
+          { label: 'Damage loss', value: taka(totalDamageLossAmount), tone: totalDamageLossAmount > 0 ? 'loss' : undefined }
+        ];
+      case 'expenses': {
+        const byCat: Record<string, number> = {};
+        auditedExpensesList.forEach((e) => (byCat[e.category] = (byCat[e.category] || 0) + e.amount));
+        const top = Object.entries(byCat).sort((a, b) => b[1] - a[1])[0];
+        return [
+          { label: 'Expenses', value: taka(total(auditedExpensesList.map((e) => e.amount))) },
+          { label: 'Entries', value: String(auditedExpensesList.length) },
+          { label: 'Largest category', value: top ? top[0] : 'None', sub: top ? taka(top[1]) : undefined }
+        ];
+      }
+      default:
+        return [];
+    }
+  })();
+
+  // Operating expenses grouped by category for the profit and loss statement (screen + PDF)
+  const expenseByCategory = (Object.entries(
+    filteredExpenses.reduce<Record<string, number>>((m, e) => ((m[e.category] = (m[e.category] || 0) + e.amount), m), {})
+  ) as [string, number][]).sort((a, b) => b[1] - a[1]);
+  const profitLossRows: string[][] = [
+    ['Sales before discounts', taka(grossSalesGrandTotal + totalDiscountsAllowed)],
+    ['Discounts given', taka(-totalDiscountsAllowed)],
+    ['Returns refunded', taka(-totalCustomerReturnsAmount)],
+    ['Net sales', taka(netRevenue)],
+    ['Cost of goods sold', taka(-totalCOGS)],
+    ['Gross profit', taka(grossProfit)],
+    ...expenseByCategory.map(([cat, amt]) => [cat, taka(-amt)]),
+    ...(totalDamageLossAmount > 0 ? [['Damaged stock', taka(-totalDamageLossAmount)]] : []),
+    ...(totalReferralExpense > 0 ? [['Referral payouts', taka(-totalReferralExpense)]] : []),
+    ['Net profit', taka(netOperatingProfit)]
+  ];
+
+
   return (
-    <div className="space-y-6 pb-12">
-      
-      {/* Top Banner — title + business scope selector (top right) */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-[22px] font-semibold text-[#16181D] tracking-tight flex items-center gap-2">
-            <BarChart3 className="w-6 h-6 text-purple-600" />
-            Reports
-          </h1>
-        </div>
+    <div className="rpt pb-12">
+      <h1 className="text-[22px] font-semibold tracking-tight mb-6" style={{ color: RC.ink }}>
+        Reports
+      </h1>
 
-        {/* Business Scope Selector (top right) */}
-        <div className="flex items-center bg-slate-900 text-white p-1 rounded-xl text-xs font-bold shrink-0">
-          <button
-            onClick={() => setBusinessScope('all')}
-            className={`px-3 py-1.5 rounded-lg transition ${businessScope === 'all' ? 'bg-purple-600 text-white shadow' : 'text-slate-400 hover:text-white'}`}
+      <div className="flex flex-col lg:flex-row gap-6 lg:gap-8">
+        <ReportRail groups={reportGroups} value={selectedReportType} onChange={setSelectedReportType} />
+
+        <div className="flex-1 min-w-0">
+          <ReportHeader
+            title={reportTitle}
+            meta={`${periodLabel}, ${scopeText(businessScope).toLowerCase()}`}
+            actions={
+              <>
+                <ToolButton kind="excel" onClick={handleExportExcel}>
+                  Excel
+                </ToolButton>
+                <ToolButton kind="pdf" onClick={handleExportPDF} primary>
+                  Download PDF
+                </ToolButton>
+              </>
+            }
           >
-            Combined Global
-          </button>
-          <button
-            onClick={() => setBusinessScope('amanot_electronics')}
-            className={`px-3 py-1.5 rounded-lg transition ${businessScope === 'amanot_electronics' ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'}`}
-          >
-            Amanot Electronics
-          </button>
-          <button
-            onClick={() => setBusinessScope('amanot_enterprise')}
-            className={`px-3 py-1.5 rounded-lg transition ${businessScope === 'amanot_enterprise' ? 'bg-emerald-600 text-white shadow' : 'text-slate-400 hover:text-white'}`}
-          >
-            Amanot Enterprise
-          </button>
-        </div>
-      </div>
+            <Segmented label="Period" value={dateMode as PeriodMode} options={PERIODS} onChange={(v) => setDateMode(v)} />
+            {dateMode === 'custom' && <DateRange from={fromDate} to={toDate} onFrom={setFromDate} onTo={setToDate} />}
+          </ReportHeader>
 
-      {/* Overview KPI Summary (above the date filters) */}
-      <div className="kpi-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Net Sales Revenue</p>
-          <p className="text-2xl font-black text-slate-900 font-mono mt-1">৳{netRevenue.toLocaleString()}</p>
-          <div className="flex items-center justify-between text-[10px] text-slate-500 font-bold mt-1">
-            <span>Gross: ৳{grossSalesGrandTotal.toLocaleString()}</span>
-            <span className="text-rose-600">Returns: -৳{totalCustomerReturnsAmount.toLocaleString()}</span>
-          </div>
-        </div>
+          <FigureStrip items={figures} />
 
-        <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Gross Profit Margin</p>
-          <p className="text-2xl font-black text-emerald-600 font-mono mt-1">৳{grossProfit.toLocaleString()}</p>
-          <span className="text-[10px] text-slate-400 font-medium block mt-1">
-            Gross Margin: {((grossProfit / (netRevenue || 1)) * 100).toFixed(1)}%
-          </span>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Operating Expenses</p>
-          <p className="text-2xl font-black text-rose-600 font-mono mt-1">৳{totalOperatingExpenses.toLocaleString()}</p>
-          <span className="text-[10px] text-rose-600 font-bold block mt-1">{filteredExpenses.length} Logged Expense Vouchers</span>
-        </div>
-
-        <div className="bg-gradient-to-br from-slate-900 to-indigo-950 text-white p-5 rounded-2xl shadow-lg border border-slate-800">
-          <p className="text-[10px] font-bold text-slate-300 uppercase tracking-wider">Net Operating Profit</p>
-          <p className={`text-2xl font-black font-mono mt-1 ${netOperatingProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-            ৳{netOperatingProfit.toLocaleString()}
-          </p>
-          <span className="text-[10px] text-slate-400 font-medium block mt-1">
-            Net Margin: {((netOperatingProfit / (netRevenue || 1)) * 100).toFixed(1)}%
-          </span>
-        </div>
-      </div>
-
-      {/* Controls row: Audit period + Report selector dropdown + Export PDF */}
-      <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        {/* Left: audit period */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-xs font-bold text-slate-500 mr-1 flex items-center gap-1">
-            <Calendar className="w-3.5 h-3.5 text-purple-600" /> Audit Period:
-          </span>
-          {[
-            { id: 'today', label: 'Today' },
-            { id: 'this_month', label: 'This Month' },
-            { id: 'this_year', label: 'This Fiscal Year' },
-            { id: 'custom', label: 'Custom Date Range' },
-            { id: 'all', label: 'All Time' }
-          ].map((d) => (
-            <button
-              key={d.id}
-              onClick={() => setDateMode(d.id as any)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-                dateMode === d.id ? 'bg-purple-600 text-white shadow-xs' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              {d.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Right: report selector dropdown + export PDF (aligned in same row) */}
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <div className="relative w-full sm:w-auto">
-            <Filter className="w-3.5 h-3.5 text-white/80 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <select
-              value={selectedReportType}
-              onChange={(e) => setSelectedReportType(e.target.value as any)}
-              className="appearance-none bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-xl pl-9 pr-9 py-2.5 shadow-sm cursor-pointer focus:outline-none focus:ring-2 focus:ring-purple-400 transition w-full sm:w-auto sm:min-w-[220px]"
-            >
-              {[
-                { id: 'profit_loss', label: '1. Profit & Loss Statement' },
-                { id: 'customer_returns', label: '2. Customer Sales Returns Log' },
-                { id: 'stock_adjustments', label: '3. Stock Adjustments & Damage Audit' },
-                { id: 'category_sales', label: '4. Product Category Wise Sales' },
-                { id: 'sales', label: '5. Detailed Sales Audit' },
-                { id: 'product_profit', label: '6. Product-Wise Sales' },
-                { id: 'purchases', label: '7. Purchase & Procurement Audit' },
-                { id: 'expenses', label: '8. Business Expense Audit' },
-                { id: 'installment_ledger', label: '9. Installment & EMI Ledger' },
-                { id: 'cash_flow', label: '10. Realized Cash Flow' },
-                { id: 'receivables', label: '11. Receivables & Aging' },
-                { id: 'stocks', label: '12. Inventory Stock Valuation' },
-                { id: 'referral_sales', label: '13. Referral (SP Discount) Sales' },
-                { id: 'wholesale_sales', label: '14. Wholesale Sales & Buyer Dues' },
-                { id: 'statement', label: '15. Consolidated Statement (All-in-One)' },
-                { id: 'sr_sales', label: '16. Sales by SR (Sales Representative)' }
-              ].map((mod) => (
-                <option key={mod.id} value={mod.id} className="bg-white text-slate-800 font-semibold">
-                  {mod.label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="w-4 h-4 text-white absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
-
-          <button
-            onClick={handleExportPDF}
-            className="px-3.5 py-2.5 bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition shrink-0"
-          >
-            <Download className="w-4 h-4" /> Export PDF
-          </button>
-        </div>
-      </div>
-
-      {/* Custom date range (shown below the controls when active) */}
-      {dateMode === 'custom' && (
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
-          <div className="flex items-center gap-2 bg-purple-50 p-2 rounded-xl border border-purple-200 w-max">
-            <div>
-              <span className="text-[10px] font-bold text-purple-900 block">From Date</span>
-              <input
-                type="date"
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-                className="p-1 bg-white border border-slate-200 rounded text-xs font-bold text-slate-800"
-              />
-            </div>
-            <span className="text-xs font-bold text-purple-600 self-end pb-1.5">to</span>
-            <div>
-              <span className="text-[10px] font-bold text-purple-900 block">To Date</span>
-              <input
-                type="date"
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-                className="p-1 bg-white border border-slate-200 rounded text-xs font-bold text-slate-800"
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 1. PROFIT & LOSS / INCOME STATEMENT */}
       {selectedReportType === 'profit_loss' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6">
-          <div className="flex justify-between items-center border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <FileText className="w-5 h-5 text-purple-600" />
-                Formal Income Statement (Profit & Loss Audit)
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Branch Scope: {businessScope === 'all' ? 'All Businesses Combined' : businessScope === 'amanot_electronics' ? 'Amanot Electronics' : 'Amanot Enterprise'} | Period: {dateMode.toUpperCase()}
-              </p>
-            </div>
-
-            <button
-              onClick={() => window.print()}
-              className="px-3 py-1.5 bg-slate-900 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 hover:bg-slate-800 transition"
-            >
-              <Printer className="w-4 h-4" /> Print Income Statement
-            </button>
-          </div>
-
-          <div className="space-y-4 font-mono text-xs">
-            {/* Revenue Section */}
-            <div className="p-4 bg-slate-50 rounded-xl space-y-2 border border-slate-200">
-              <div className="flex justify-between font-bold text-slate-900 text-sm">
-                <span>1. GROSS INVOICED REVENUE</span>
-                <span>৳{grossInvoicedRevenue.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-slate-600 pl-4 text-xs font-sans">
-                <span>Less: Total Customer Discounts Allowed (-)</span>
-                <span className="font-mono text-rose-600">-৳{totalDiscountsAllowed.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between font-extrabold text-blue-900 pt-2 border-t text-sm">
-                <span>NET SALES REVENUE</span>
-                <span>৳{netRevenue.toLocaleString()}</span>
-              </div>
-            </div>
-
-            {/* COGS Section */}
-            <div className="p-4 bg-slate-50 rounded-xl space-y-2 border border-slate-200">
-              <div className="flex justify-between font-bold text-slate-900 text-sm">
-                <span>2. COST OF GOODS SOLD (COGS)</span>
-                <span className="text-slate-800">৳{totalCOGS.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-slate-600 pl-4 text-xs font-sans">
-                <span>Direct Product Purchase & Wholesale Cost from Procurement</span>
-                <span className="font-mono text-slate-700">-৳{totalCOGS.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between font-black text-emerald-800 bg-emerald-50 p-3 rounded-lg border border-emerald-200 text-sm mt-1">
-                <span>GROSS OPERATING PROFIT</span>
-                <span>৳{grossProfit.toLocaleString()} ({((grossProfit / (netRevenue || 1)) * 100).toFixed(1)}%)</span>
-              </div>
-            </div>
-
-            {/* Operating Expenses Section */}
-            <div className="p-4 bg-slate-50 rounded-xl space-y-2 border border-slate-200">
-              <div className="flex justify-between font-bold text-slate-900 text-sm">
-                <span>3. OPERATING EXPENSES (OPEX)</span>
-                <span className="text-rose-600">-৳{totalOperatingExpenses.toLocaleString()}</span>
-              </div>
-              <div className="pl-4 space-y-1.5 text-slate-600 text-xs font-sans">
-                {filteredExpenses.length === 0 ? (
-                  <p className="text-slate-400 italic text-xs">No expenses logged for this audit period.</p>
-                ) : (
-                  filteredExpenses.map((exp) => (
-                    <div key={exp.id} className="flex justify-between items-center hover:bg-slate-100 p-1 rounded">
-                      <span>{exp.title} <span className="text-[10px] bg-slate-200 px-1.5 py-0.5 rounded text-slate-700 font-medium">({exp.category})</span></span>
-                      <span className="font-mono text-rose-600 font-bold">-৳{exp.amount.toLocaleString()}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {/* Net Operating Profit Summary */}
-            <div className="p-5 bg-slate-900 text-white rounded-2xl shadow-lg flex justify-between items-center text-base font-bold">
-              <div>
-                <span>NET OPERATING PROFIT (EBITDA)</span>
-                <p className="text-[10px] text-slate-400 font-normal mt-0.5">Bottom-line operating cash return before corporate tax & reserves.</p>
-              </div>
-              <span className={`text-2xl font-black font-mono ${netOperatingProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                ৳{netOperatingProfit.toLocaleString()}
-              </span>
-            </div>
-          </div>
-        </div>
+        <section className="rpt-statement overflow-hidden bg-white border rounded-xl" style={{ borderColor: RC.line }}>
+          <StatementRow label="Sales before discounts" value={grossSalesGrandTotal + totalDiscountsAllowed} />
+          <StatementRow label="Discounts given" value={-totalDiscountsAllowed} indent />
+          <StatementRow label="Returns refunded" value={-totalCustomerReturnsAmount} indent />
+          <StatementRow label="Net sales" value={netRevenue} total />
+          <StatementRow label="Cost of goods sold" value={-totalCOGS} indent />
+          <StatementRow label="Gross profit" value={grossProfit} total note={netRevenue ? `${((grossProfit / netRevenue) * 100).toFixed(1)}%` : undefined} />
+          {expenseByCategory.length === 0 ? (
+            <StatementRow label="Operating expenses" value={0} indent />
+          ) : (
+            expenseByCategory.map(([cat, amt]) => <StatementRow key={cat} label={cat} value={-amt} indent />)
+          )}
+          {totalDamageLossAmount > 0 && <StatementRow label="Damaged stock" value={-totalDamageLossAmount} indent />}
+          {totalReferralExpense > 0 && <StatementRow label="Referral payouts" value={-totalReferralExpense} indent />}
+          <StatementRow label="Net profit" value={netOperatingProfit} grand note={netRevenue ? `${((netOperatingProfit / netRevenue) * 100).toFixed(1)}%` : undefined} />
+        </section>
       )}
-
       {/* CUSTOMER SALES RETURNS LOG REPORT */}
       {selectedReportType === 'customer_returns' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-5">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b pb-4">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <RotateCcw className="w-5 h-5 text-rose-600" />
-                Customer Sales Returns & Refunds Reporting Audit
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Audit trail of returned invoices, restocked inventory items, damaged losses, and refund logs.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200">
-                Total Returns: <strong>{filteredCustomerReturns.length}</strong>
-              </span>
-              <span className="text-xs font-black text-rose-700 bg-rose-50 px-3 py-1.5 rounded-xl border border-rose-200">
-                Total Refunds: ৳{totalCustomerReturnsAmount.toLocaleString()}
-              </span>
-            </div>
-          </div>
+        <div className="rpt-body space-y-5">
 
           {/* Table of returns */}
           {filteredCustomerReturns.length === 0 ? (
@@ -1457,17 +1508,18 @@ export const GlobalReportsView: React.FC = () => {
             </div>
           ) : (
             <div className="overflow-x-auto border border-slate-200 rounded-2xl">
-              <table className="w-full text-left border-collapse text-xs">
+              <div className="overflow-x-auto">
+<table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-900 text-white font-bold uppercase tracking-wider text-[11px]">
-                    <th className="p-3">Return Ref & Date</th>
+                    <th className="p-3">Return</th>
                     <th className="p-3">Invoice #</th>
-                    <th className="p-3">Business Branch</th>
-                    <th className="p-3">Customer Info</th>
-                    <th className="p-3">Returned Items & Condition</th>
-                    <th className="p-3">Refund Amount</th>
-                    <th className="p-3">Refund Method</th>
-                    <th className="p-3">Reason / Staff</th>
+                    <th className="p-3">Branch</th>
+                    <th className="p-3">Customer</th>
+                    <th className="p-3">Items</th>
+                    <th className="p-3">Refund</th>
+                    <th className="p-3">Refunded by</th>
+                    <th className="p-3">Reason</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-medium text-slate-800">
@@ -1518,7 +1570,7 @@ export const GlobalReportsView: React.FC = () => {
                                     : 'bg-rose-100 text-rose-800'
                                 }`}
                               >
-                                {it.condition === 'good_restock' ? 'Restocked' : 'Damaged Loss'}
+                                {it.condition === 'good_restock' ? 'Restocked' : 'Damaged'}
                               </span>
                             </div>
                           ))}
@@ -1551,6 +1603,7 @@ export const GlobalReportsView: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+          </div>
             </div>
           )}
         </div>
@@ -1558,36 +1611,7 @@ export const GlobalReportsView: React.FC = () => {
 
       {/* 3. STOCK ADJUSTMENTS & DAMAGE LOSS AUDIT REPORT */}
       {selectedReportType === 'stock_adjustments' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-5">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b pb-4">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <SlidersHorizontal className="w-5 h-5 text-amber-600" />
-                Stock Adjustments & Damage Loss Audit Report
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Physical inventory count variances, manual quantity corrections, and reported damaged write-offs.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200">
-                Stock Adjustments: <strong>{filteredStockAdjustments.length}</strong>
-              </span>
-              <span className="text-xs font-bold text-amber-800 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200">
-                Damages Logged: <strong>{filteredDamageLogs.length}</strong>
-              </span>
-              <span className="text-xs font-black text-rose-700 bg-rose-50 px-3 py-1.5 rounded-xl border border-rose-200">
-                Total Damage Loss: ৳{totalDamageLossAmount.toLocaleString()}
-              </span>
-              <button
-                onClick={handleExportPDF}
-                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1"
-              >
-                <Download className="w-3.5 h-3.5" /> Export Branded PDF
-              </button>
-            </div>
-          </div>
+        <div className="rpt-body space-y-5">
 
           {/* Combined Table of Stock Adjustments & Damage Logs */}
           {filteredStockAdjustments.length === 0 && filteredDamageLogs.length === 0 ? (
@@ -1603,14 +1627,14 @@ export const GlobalReportsView: React.FC = () => {
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-900 text-white font-bold uppercase tracking-wider text-[11px]">
-                    <th className="p-3">Ref & Date</th>
-                    <th className="p-3">Business Branch</th>
-                    <th className="p-3">Product Name & SKU</th>
-                    <th className="p-3 text-center">Brand / Category</th>
-                    <th className="p-3 text-center">Audit Type</th>
+                    <th className="p-3">Reference</th>
+                    <th className="p-3">Branch</th>
+                    <th className="p-3">Product</th>
+                    <th className="p-3 text-center">Brand</th>
+                    <th className="p-3 text-center">Type</th>
                     <th className="p-3 text-center">Qty</th>
-                    <th className="p-3 text-right">Value Impact (BDT)</th>
-                    <th className="p-3">Reason / Cause & Reported By</th>
+                    <th className="p-3 text-right">Value</th>
+                    <th className="p-3">Reason</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-medium text-slate-800">
@@ -1658,7 +1682,7 @@ export const GlobalReportsView: React.FC = () => {
                                 : 'bg-amber-100 text-amber-800 border border-amber-300'
                             }`}
                           >
-                            {sa.adjustmentType === 'increment' ? '+ STOCK ADD' : '- STOCK DEDUCT'}
+                            {sa.adjustmentType === 'increment' ? 'Added' : 'Removed'}
                           </span>
                         </td>
 
@@ -1712,7 +1736,7 @@ export const GlobalReportsView: React.FC = () => {
 
                       <td className="p-3 text-center">
                         <span className="inline-block px-2 py-0.5 rounded text-[10px] font-black uppercase bg-rose-200 text-rose-900 border border-rose-300">
-                          DAMAGE LOSS
+                          Damage
                         </span>
                       </td>
 
@@ -1739,17 +1763,8 @@ export const GlobalReportsView: React.FC = () => {
 
       {/* 4. DETAILED SALES AUDIT REPORT */}
       {selectedReportType === 'sales' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <ShoppingBag className="w-5 h-5 text-purple-600" />
-                Detailed Sales Audit Log & Invoices
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Showing {auditedSalesList.length} of {filteredSales.length} sales invoices in selected period.
-              </p>
-            </div>
+        <div className="rpt-body space-y-5">
+          <div className="rpt-tools flex flex-wrap items-center gap-2">
 
             {/* Controls */}
             <div className="flex flex-wrap items-center gap-2">
@@ -1760,7 +1775,7 @@ export const GlobalReportsView: React.FC = () => {
                   placeholder="Search Invoice #, Customer, Phone..."
                   value={salesSearch}
                   onChange={(e) => setSalesSearch(e.target.value)}
-                  className="pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium w-60 focus:bg-white focus:outline-none"
+                  className="pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium w-72 focus:bg-white focus:outline-none"
                 />
               </div>
 
@@ -1787,25 +1802,6 @@ export const GlobalReportsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Sales KPI Bar */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
-            <div>
-              <span className="text-slate-500 block text-[11px]">Total Audited Sales</span>
-              <span className="font-bold text-slate-900 font-mono text-sm">৳{auditedSalesList.reduce((sum, s) => sum + s.grandTotal, 0).toLocaleString()}</span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[11px]">Direct Cash Collected</span>
-              <span className="font-bold text-emerald-700 font-mono text-sm">৳{auditedSalesList.reduce((sum, s) => sum + s.paidAmount, 0).toLocaleString()}</span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[11px]">Customer Due Balance</span>
-              <span className="font-bold text-rose-600 font-mono text-sm">৳{auditedSalesList.reduce((sum, s) => sum + s.dueAmount, 0).toLocaleString()}</span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[11px]">Total COGS Cost</span>
-              <span className="font-bold text-purple-700 font-mono text-sm">৳{auditedSalesList.reduce((sum, s) => sum + s.totalCost, 0).toLocaleString()}</span>
-            </div>
-          </div>
 
           {/* Table */}
           {auditedSalesList.length === 0 ? (
@@ -1818,15 +1814,15 @@ export const GlobalReportsView: React.FC = () => {
                 <thead className="bg-slate-100 font-bold text-slate-700 border-b">
                   <tr>
                     <th className="p-3 w-8"></th>
-                    <th className="p-3">Invoice # & Date</th>
-                    <th className="p-3">Customer Profile</th>
+                    <th className="p-3">Invoice</th>
+                    <th className="p-3">Customer</th>
                     <th className="p-3">Branch</th>
                     <th className="p-3 text-center">Type</th>
                     <th className="p-3 text-right">Subtotal</th>
                     <th className="p-3 text-right">Discount</th>
-                    <th className="p-3 text-right">Grand Total</th>
-                    <th className="p-3 text-right">Paid Amount</th>
-                    <th className="p-3 text-right">Due Amount</th>
+                    <th className="p-3 text-right">Total</th>
+                    <th className="p-3 text-right">Paid</th>
+                    <th className="p-3 text-right">Due</th>
                     <th className="p-3 text-center">Status</th>
                   </tr>
                 </thead>
@@ -1896,13 +1892,13 @@ export const GlobalReportsView: React.FC = () => {
                                 <table className="w-full text-left text-[11px] bg-white border border-slate-200 rounded-lg">
                                   <thead className="bg-slate-100 text-slate-700 font-bold border-b">
                                     <tr>
-                                      <th className="p-2">Item / Product Name</th>
+                                      <th className="p-2">Product</th>
                                       <th className="p-2">Brand</th>
                                       <th className="p-2 text-center">Qty</th>
-                                      <th className="p-2 text-right">Unit Price</th>
-                                      <th className="p-2 text-right">Line Total</th>
-                                      <th className="p-2 text-right">Unit Cost</th>
-                                      <th className="p-2 text-right">Estimated Gross Margin</th>
+                                      <th className="p-2 text-right">Price</th>
+                                      <th className="p-2 text-right">Total</th>
+                                      <th className="p-2 text-right">Cost</th>
+                                      <th className="p-2 text-right">Margin</th>
                                     </tr>
                                   </thead>
                                   <tbody className="divide-y divide-slate-100 font-mono">
@@ -1939,18 +1935,8 @@ export const GlobalReportsView: React.FC = () => {
 
       {/* WHOLESALE SALES & BUYER DUES */}
       {selectedReportType === 'wholesale_sales' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <Briefcase className="w-5 h-5 text-indigo-600" />
-                Wholesale Sales &amp; Buyer Outstanding
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {wholesaleSalesList.length} wholesale invoice{wholesaleSalesList.length === 1 ? '' : 's'} across{' '}
-                {wholesaleCustomerSummary.length} buyer{wholesaleCustomerSummary.length === 1 ? '' : 's'} in selected period.
-              </p>
-            </div>
+        <div className="rpt-body space-y-5">
+          <div className="rpt-tools flex flex-wrap items-center gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -1959,7 +1945,7 @@ export const GlobalReportsView: React.FC = () => {
                   placeholder="Search Invoice #, Buyer, Phone..."
                   value={salesSearch}
                   onChange={(e) => setSalesSearch(e.target.value)}
-                  className="pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium w-60 focus:bg-white focus:outline-none"
+                  className="pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium w-72 focus:bg-white focus:outline-none"
                 />
               </div>
               <select
@@ -1975,25 +1961,6 @@ export const GlobalReportsView: React.FC = () => {
             </div>
           </div>
 
-          {/* KPI Bar */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
-            <div>
-              <span className="text-slate-500 block text-[11px]">Gross Wholesale Sales</span>
-              <span className="font-bold text-slate-900 font-mono text-sm">৳{wholesaleSalesList.reduce((sum, s) => sum + s.grandTotal, 0).toLocaleString()}</span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[11px]">Collected</span>
-              <span className="font-bold text-emerald-700 font-mono text-sm">৳{wholesaleSalesList.reduce((sum, s) => sum + s.paidAmount, 0).toLocaleString()}</span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[11px]">Outstanding Due</span>
-              <span className="font-bold text-rose-600 font-mono text-sm">৳{wholesaleSalesList.reduce((sum, s) => sum + s.dueAmount, 0).toLocaleString()}</span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[11px]">Total COGS Cost</span>
-              <span className="font-bold text-purple-700 font-mono text-sm">৳{wholesaleSalesList.reduce((sum, s) => sum + s.totalCost, 0).toLocaleString()}</span>
-            </div>
-          </div>
 
           {wholesaleSalesList.length === 0 ? (
             <div className="text-center py-8 text-slate-500 text-xs border border-dashed border-slate-200 rounded-xl">
@@ -2004,7 +1971,7 @@ export const GlobalReportsView: React.FC = () => {
               {/* Per-Buyer Rollup */}
               <div>
                 <h3 className="text-xs font-black text-slate-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5 text-indigo-600" /> Wholesale Buyer Summary
+                  By buyer
                 </h3>
                 <div className="overflow-x-auto border border-slate-200 rounded-xl">
                   <table className="w-full text-left text-xs border-collapse">
@@ -2046,17 +2013,17 @@ export const GlobalReportsView: React.FC = () => {
               {/* Wholesale Invoice Detail */}
               <div>
                 <h3 className="text-xs font-black text-slate-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                  <Receipt className="w-3.5 h-3.5 text-indigo-600" /> Wholesale Invoice Log
+                  Invoices
                 </h3>
                 <div className="overflow-x-auto border border-slate-200 rounded-xl">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-slate-100 font-bold text-slate-700 border-b">
                       <tr>
                         <th className="p-3 w-8"></th>
-                        <th className="p-3">Invoice # &amp; Date</th>
+                        <th className="p-3">Invoice</th>
                         <th className="p-3">Buyer</th>
                         <th className="p-3">Branch</th>
-                        <th className="p-3 text-right">Grand Total</th>
+                        <th className="p-3 text-right">Total</th>
                         <th className="p-3 text-right">Paid</th>
                         <th className="p-3 text-right">Due</th>
                         <th className="p-3 text-center">Status</th>
@@ -2104,11 +2071,11 @@ export const GlobalReportsView: React.FC = () => {
                                   <table className="w-full text-left text-[11px] bg-white border border-slate-200 rounded-lg">
                                     <thead className="bg-slate-100 text-slate-700 font-bold border-b">
                                       <tr>
-                                        <th className="p-2">Item / Product Name</th>
+                                        <th className="p-2">Product</th>
                                         <th className="p-2">Brand</th>
                                         <th className="p-2 text-center">Qty</th>
-                                        <th className="p-2 text-right">Unit Price</th>
-                                        <th className="p-2 text-right">Line Total</th>
+                                        <th className="p-2 text-right">Price</th>
+                                        <th className="p-2 text-right">Total</th>
                                       </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100 font-mono">
@@ -2140,17 +2107,8 @@ export const GlobalReportsView: React.FC = () => {
 
       {/* 3. PRODUCT-WISE SALES AUDIT */}
       {selectedReportType === 'product_profit' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <Package className="w-5 h-5 text-purple-600" />
-                Product-Wise Sales & Profitability Audit
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Item-level quantity sold, gross revenue, cost of sales, and product profit margin.
-              </p>
-            </div>
+        <div className="rpt-body space-y-5">
+          <div className="rpt-tools flex flex-wrap items-center gap-2">
 
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -2169,14 +2127,14 @@ export const GlobalReportsView: React.FC = () => {
               <thead className="bg-slate-100 font-bold text-slate-700 border-b">
                 <tr>
                   <th className="p-3 text-center">#</th>
-                  <th className="p-3">Product Name</th>
-                  <th className="p-3">Brand & Category</th>
-                  <th className="p-3 text-center">Available Stock</th>
-                  <th className="p-3 text-center">Units Sold</th>
-                  <th className="p-3 text-right">Gross Revenue</th>
-                  <th className="p-3 text-right">Total Cost (COGS)</th>
-                  <th className="p-3 text-right">Net Product Profit</th>
-                  <th className="p-3 text-right">Profit Margin %</th>
+                  <th className="p-3">Product</th>
+                  <th className="p-3">Brand</th>
+                  <th className="p-3 text-center">In stock</th>
+                  <th className="p-3 text-center">Units sold</th>
+                  <th className="p-3 text-right">Sales</th>
+                  <th className="p-3 text-right">Cost</th>
+                  <th className="p-3 text-right">Profit</th>
+                  <th className="p-3 text-right">Margin</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-mono">
@@ -2219,17 +2177,8 @@ export const GlobalReportsView: React.FC = () => {
 
       {/* 4. PURCHASE & PROCUREMENT AUDIT */}
       {selectedReportType === 'purchases' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <Truck className="w-5 h-5 text-purple-600" />
-                Purchase & Procurement Orders Audit
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Audit supplier procurement bills, paid amounts, stock orders, and outstanding supplier payables.
-              </p>
-            </div>
+        <div className="rpt-body space-y-5">
+          <div className="rpt-tools flex flex-wrap items-center gap-2">
 
             <div className="flex items-center gap-2">
               <div className="relative">
@@ -2239,7 +2188,7 @@ export const GlobalReportsView: React.FC = () => {
                   placeholder="Search PO #, Supplier Name..."
                   value={purchasesSearch}
                   onChange={(e) => setPurchasesSearch(e.target.value)}
-                  className="pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium w-60 focus:bg-white focus:outline-none"
+                  className="pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium w-72 focus:bg-white focus:outline-none"
                 />
               </div>
 
@@ -2256,25 +2205,6 @@ export const GlobalReportsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Purchase KPI Summary */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
-            <div>
-              <span className="text-slate-500 block text-[11px]">Total Purchase Orders</span>
-              <span className="font-bold text-slate-900 font-mono text-sm">{auditedPurchaseOrdersList.length} Orders</span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[11px]">Total Procurement Value</span>
-              <span className="font-bold text-slate-900 font-mono text-sm">৳{auditedPurchaseOrdersList.reduce((sum, po) => sum + po.totalCost, 0).toLocaleString()}</span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[11px]">Paid to Suppliers</span>
-              <span className="font-bold text-emerald-700 font-mono text-sm">৳{auditedPurchaseOrdersList.reduce((sum, po) => sum + po.paidAmount, 0).toLocaleString()}</span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[11px]">Supplier Balance Payable</span>
-              <span className="font-bold text-rose-600 font-mono text-sm">৳{auditedPurchaseOrdersList.reduce((sum, po) => sum + (po.totalCost - po.paidAmount), 0).toLocaleString()}</span>
-            </div>
-          </div>
 
           {auditedPurchaseOrdersList.length === 0 ? (
             <div className="text-center py-8 text-slate-500 text-xs border border-dashed border-slate-200 rounded-xl">
@@ -2286,14 +2216,14 @@ export const GlobalReportsView: React.FC = () => {
                 <thead className="bg-slate-100 font-bold text-slate-700 border-b">
                   <tr>
                     <th className="p-3 w-8"></th>
-                    <th className="p-3">PO # & Date</th>
-                    <th className="p-3">Supplier Name</th>
-                    <th className="p-3">Business Branch</th>
-                    <th className="p-3 text-center">Items Count</th>
-                    <th className="p-3 text-right">Total Order Cost</th>
-                    <th className="p-3 text-right">Paid Amount</th>
-                    <th className="p-3 text-right">Payable Balance</th>
-                    <th className="p-3 text-center">Payment Status</th>
+                    <th className="p-3">Order</th>
+                    <th className="p-3">Supplier</th>
+                    <th className="p-3">Branch</th>
+                    <th className="p-3 text-center">Items</th>
+                    <th className="p-3 text-right">Order value</th>
+                    <th className="p-3 text-right">Paid</th>
+                    <th className="p-3 text-right">Due</th>
+                    <th className="p-3 text-center">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 font-mono">
@@ -2345,10 +2275,10 @@ export const GlobalReportsView: React.FC = () => {
                                 <table className="w-full text-left text-[11px] bg-white border border-slate-200 rounded-lg">
                                   <thead className="bg-slate-100 text-slate-700 font-bold border-b">
                                     <tr>
-                                      <th className="p-2">Product Name</th>
+                                      <th className="p-2">Product</th>
                                       <th className="p-2 text-center">Quantity</th>
-                                      <th className="p-2 text-right">Wholesale Cost Price</th>
-                                      <th className="p-2 text-right">Total Line Cost</th>
+                                      <th className="p-2 text-right">Cost</th>
+                                      <th className="p-2 text-right">Line total</th>
                                     </tr>
                                   </thead>
                                   <tbody className="divide-y divide-slate-100 font-mono">
@@ -2379,25 +2309,22 @@ export const GlobalReportsView: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-t pt-3">
               <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
                 <Package className="w-4 h-4 text-purple-600" />
-                Purchased Product Details ({purchaseLineItems.length} lines · {purchasedUnitsTotal} pcs)
+                Products received ({purchasedUnitsTotal} units)
               </h3>
-              <span className="text-[11px] font-bold text-slate-500">
-                Every product on every PO in this period
-              </span>
             </div>
 
             <div className="overflow-x-auto border border-slate-200 rounded-xl">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-slate-100 font-bold text-slate-700 border-b">
                   <tr>
-                    <th className="p-3">PO #</th>
+                    <th className="p-3">Order</th>
                     <th className="p-3">Date</th>
                     <th className="p-3">Supplier</th>
                     <th className="p-3">Product</th>
-                    <th className="p-3">Brand / Category</th>
+                    <th className="p-3">Brand</th>
                     <th className="p-3 text-center">Qty</th>
-                    <th className="p-3 text-right">Unit Cost</th>
-                    <th className="p-3 text-right">Line Total</th>
+                    <th className="p-3 text-right">Cost</th>
+                    <th className="p-3 text-right">Total</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -2450,17 +2377,8 @@ export const GlobalReportsView: React.FC = () => {
 
       {/* 5. BUSINESS EXPENSE AUDIT REPORT */}
       {selectedReportType === 'expenses' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <Receipt className="w-5 h-5 text-purple-600" />
-                Business Expense Audit & Voucher Log
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Itemized operating expenses by category, vendor name, payment mode, and recorded staff.
-              </p>
-            </div>
+        <div className="rpt-body space-y-5">
+          <div className="rpt-tools flex flex-wrap items-center gap-2">
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
@@ -2470,7 +2388,7 @@ export const GlobalReportsView: React.FC = () => {
                   placeholder="Search Title, Vendor, Voucher #..."
                   value={expenseSearch}
                   onChange={(e) => setExpenseSearch(e.target.value)}
-                  className="pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium w-60 focus:bg-white focus:outline-none"
+                  className="pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium w-72 focus:bg-white focus:outline-none"
                 />
               </div>
 
@@ -2491,30 +2409,6 @@ export const GlobalReportsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Expense KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
-            <div>
-              <span className="text-slate-500 block text-[11px]">Total Audited Expenses</span>
-              <span className="font-bold text-rose-600 font-mono text-sm">৳{auditedExpensesList.reduce((sum, e) => sum + e.amount, 0).toLocaleString()}</span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[11px]">Expense Vouchers Count</span>
-              <span className="font-bold text-slate-900 font-mono text-sm">{auditedExpensesList.length} Records</span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[11px]">Highest Expense Category</span>
-              <span className="font-bold text-purple-700 text-sm">
-                {(() => {
-                  const catMap: Record<string, number> = {};
-                  auditedExpensesList.forEach((e) => {
-                    catMap[e.category] = (catMap[e.category] || 0) + e.amount;
-                  });
-                  const top = Object.entries(catMap).sort((a, b) => b[1] - a[1])[0];
-                  return top ? `${top[0]} (৳${top[1].toLocaleString()})` : 'None';
-                })()}
-              </span>
-            </div>
-          </div>
 
           {/* Table */}
           {auditedExpensesList.length === 0 ? (
@@ -2527,13 +2421,13 @@ export const GlobalReportsView: React.FC = () => {
                 <thead className="bg-slate-100 font-bold text-slate-700 border-b">
                   <tr>
                     <th className="p-3">Date</th>
-                    <th className="p-3">Voucher #</th>
+                    <th className="p-3">Voucher</th>
                     <th className="p-3">Category</th>
-                    <th className="p-3">Expense Title / Vendor</th>
+                    <th className="p-3">Expense</th>
                     <th className="p-3">Branch</th>
-                    <th className="p-3">Payment Mode</th>
-                    <th className="p-3">Recorded By</th>
-                    <th className="p-3 text-right">Amount BDT</th>
+                    <th className="p-3">Paid by</th>
+                    <th className="p-3">By</th>
+                    <th className="p-3 text-right">Amount</th>
                     <th className="p-3 text-center">Action</th>
                   </tr>
                 </thead>
@@ -2564,7 +2458,7 @@ export const GlobalReportsView: React.FC = () => {
                           onClick={() => setSelectedExpenseVoucher(exp)}
                           className="px-2 py-1 bg-purple-50 text-purple-700 hover:bg-purple-100 rounded text-[10px] font-bold border border-purple-200"
                         >
-                          View Voucher
+                          View
                         </button>
                       </td>
                     </tr>
@@ -2582,7 +2476,7 @@ export const GlobalReportsView: React.FC = () => {
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 border border-slate-200">
             <div className="flex justify-between items-center border-b pb-3">
               <h3 className="font-black text-slate-900 text-sm flex items-center gap-1.5">
-                <Receipt className="w-4 h-4 text-purple-600" /> Business Expense Voucher Audit
+                Expense voucher
               </h3>
               <button
                 onClick={() => setSelectedExpenseVoucher(null)}
@@ -2654,65 +2548,13 @@ export const GlobalReportsView: React.FC = () => {
 
       {/* 6. INSTALLMENT COLLECTIONS & EMI LEDGER */}
       {selectedReportType === 'installment_ledger' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6">
-          <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2 border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <Receipt className="w-5 h-5 text-purple-600" />
-                Installment Collections & EMI Ledger
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Exact cash received from customer EMI schedule payments in selected period ({dateMode.toUpperCase()})
-              </p>
-            </div>
-            <button
-              onClick={handleExportExcel}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 shadow-sm"
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              Export EMI Excel
-            </button>
-          </div>
+        <div className="rpt-body space-y-5">
 
-          {/* Collection KPI Cards */}
-          <div className="kpi-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-xl">
-              <p className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">Period EMI Recovered</p>
-              <p className="text-2xl font-black text-emerald-900 font-mono mt-1">৳{periodEmiCollectionTotal.toLocaleString()}</p>
-              <span className="text-[10px] text-emerald-700 font-bold block mt-1">
-                {filteredInstallmentCollections.length} Installments Paid
-              </span>
-            </div>
-
-            <div className="bg-blue-50 border border-blue-200 p-4 rounded-xl">
-              <p className="text-[10px] font-bold text-blue-800 uppercase tracking-wider">Period Down Payments</p>
-              <p className="text-2xl font-black text-blue-900 font-mono mt-1">৳{periodDownPaymentTotal.toLocaleString()}</p>
-              <span className="text-[10px] text-blue-700 font-bold block mt-1">
-                From sales created in period
-              </span>
-            </div>
-
-            <div className="bg-purple-50 border border-purple-200 p-4 rounded-xl">
-              <p className="text-[10px] font-bold text-purple-800 uppercase tracking-wider">Active Financed Portfolio Balance</p>
-              <p className="text-2xl font-black text-purple-900 font-mono mt-1">৳{totalFinancedEmiBalance.toLocaleString()}</p>
-              <span className="text-[10px] text-purple-700 font-bold block mt-1">
-                Outstanding Principal Dues
-              </span>
-            </div>
-
-            <div className="bg-rose-50 border border-rose-200 p-4 rounded-xl">
-              <p className="text-[10px] font-bold text-rose-800 uppercase tracking-wider">Overdue Value at Risk</p>
-              <p className="text-2xl font-black text-rose-700 font-mono mt-1">৳{totalOverdueEmiAmount.toLocaleString()}</p>
-              <span className="text-[10px] text-rose-600 font-bold block mt-1">
-                Delayed / Default Risk EMIs
-              </span>
-            </div>
-          </div>
 
           {/* Collection Log Table */}
           <div className="space-y-3">
             <h3 className="text-sm font-bold text-slate-800 flex items-center justify-between">
-              <span>Itemized EMI Payment Collection Log</span>
+              <span>Payments</span>
               <span className="text-xs text-slate-500 font-normal">
                 Total: ৳{periodEmiCollectionTotal.toLocaleString()}
               </span>
@@ -2730,13 +2572,13 @@ export const GlobalReportsView: React.FC = () => {
                   <thead className="bg-slate-100 font-bold text-slate-700 border-b">
                     <tr>
                       <th className="p-3">Paid Date</th>
-                      <th className="p-3">Customer Name</th>
-                      <th className="p-3">Invoice / Plan ID</th>
-                      <th className="p-3">Installment #</th>
+                      <th className="p-3">Customer</th>
+                      <th className="p-3">Invoice</th>
+                      <th className="p-3">Installment</th>
                       <th className="p-3">Due Date</th>
-                      <th className="p-3">Payment Mode</th>
-                      <th className="p-3">Deposited To</th>
-                      <th className="p-3 text-right">Amount Collected</th>
+                      <th className="p-3">Paid by</th>
+                      <th className="p-3">Account</th>
+                      <th className="p-3 text-right">Collected</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -2794,7 +2636,7 @@ export const GlobalReportsView: React.FC = () => {
 
       {/* 14. CONSOLIDATED BANK-STYLE STATEMENT */}
       {selectedReportType === 'statement' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+        <div className="rpt-body space-y-5">
           <UnifiedStatementView
             sales={filteredSales}
             purchaseOrders={filteredPurchaseOrders}
@@ -2809,13 +2651,7 @@ export const GlobalReportsView: React.FC = () => {
 
       {/* 16. SALES BY SR */}
       {selectedReportType === 'sr_sales' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-5">
-          <div className="border-b pb-3">
-            <h2 className="text-lg font-semibold text-slate-900">Sales by SR</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              How many sales each sales representative made in this period ({dateMode.replace('_', ' ')}). The SR is chosen at the POS and printed on the invoice.
-            </p>
-          </div>
+        <div className="rpt-body space-y-5">
           {salesBySr.length === 0 ? (
             <div className="text-center py-10 bg-slate-50 rounded-xl border border-dashed border-slate-300">
               <p className="text-sm font-semibold text-slate-700">No sales in this period.</p>
@@ -2870,67 +2706,22 @@ export const GlobalReportsView: React.FC = () => {
 
       {/* 13. REFERRAL (SP DISCOUNT) SALES */}
       {selectedReportType === 'referral_sales' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6">
-          <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2 border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <Receipt className="w-5 h-5 text-violet-600" />
-                Actual Sales vs Referral Sales
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Customers paid the full invoice value. Special discounts are referral payouts we absorb ({dateMode.toUpperCase()}).
-              </p>
-            </div>
-          </div>
+        <div className="rpt-body space-y-5">
 
-          {/* Headline figures */}
-          <div className="kpi-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-blue-50 border border-blue-200 p-4 rounded-xl">
-              <p className="text-[10px] font-bold text-blue-800 uppercase tracking-wider">Actual Sales (Regular)</p>
-              <p className="text-2xl font-black text-blue-900 font-mono mt-1">৳{referralTotals.regularRevenue.toLocaleString()}</p>
-              <span className="text-[10px] text-blue-700 font-bold block mt-1">
-                {regularSales.length} invoices, no referral
-              </span>
-            </div>
-
-            <div className="bg-violet-50 border border-violet-200 p-4 rounded-xl">
-              <p className="text-[10px] font-bold text-violet-800 uppercase tracking-wider">Sales With Referral</p>
-              <p className="text-2xl font-black text-violet-900 font-mono mt-1">৳{referralTotals.referralGross.toLocaleString()}</p>
-              <span className="text-[10px] text-violet-700 font-bold block mt-1">
-                {referralSales.length} invoices
-              </span>
-            </div>
-
-            <div className="bg-rose-50 border border-rose-200 p-4 rounded-xl">
-              <p className="text-[10px] font-bold text-rose-800 uppercase tracking-wider">Referral Expense (SP)</p>
-              <p className="text-2xl font-black text-rose-700 font-mono mt-1">৳{referralTotals.referralExpense.toLocaleString()}</p>
-              <span className="text-[10px] text-rose-600 font-bold block mt-1">
-                Paid out to {referralByPerson.length} referral{referralByPerson.length === 1 ? '' : 's'}
-              </span>
-            </div>
-
-            <div className="bg-slate-900 text-white p-4 rounded-xl shadow">
-              <p className="text-[10px] font-bold text-slate-300 uppercase tracking-wider">Net Sales After Referral</p>
-              <p className="text-2xl font-black font-mono mt-1">৳{referralTotals.netRevenue.toLocaleString()}</p>
-              <span className="text-[10px] text-slate-400 font-bold block mt-1">
-                Gross ৳{referralTotals.grossRevenue.toLocaleString()} − SP ৳{referralTotals.referralExpense.toLocaleString()}
-              </span>
-            </div>
-          </div>
 
           {/* Referral payouts by person */}
           {referralByPerson.length > 0 && (
             <div className="space-y-3">
-              <h3 className="text-sm font-bold text-slate-800">Referral Payout Summary</h3>
+              <h3 className="text-sm font-bold text-slate-800">By referral</h3>
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead className="bg-slate-100 font-bold text-slate-700 border-b">
                     <tr>
-                      <th className="p-3">Referral Name</th>
+                      <th className="p-3">Referral</th>
                       <th className="p-3 text-center">Invoices</th>
-                      <th className="p-3 text-right">Gross Sales</th>
-                      <th className="p-3 text-right">Payout (SP)</th>
-                      <th className="p-3 text-right">Net to Business</th>
+                      <th className="p-3 text-right">Sales</th>
+                      <th className="p-3 text-right">Payout</th>
+                      <th className="p-3 text-right">Net</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -2954,7 +2745,7 @@ export const GlobalReportsView: React.FC = () => {
           {/* Itemized referral invoices */}
           <div className="space-y-3">
             <h3 className="text-sm font-bold text-slate-800 flex items-center justify-between">
-              <span>Referral Sales Detail</span>
+              <span>Invoices with referral</span>
               <span className="text-xs text-slate-500 font-normal">
                 Net: ৳{referralTotals.referralNet.toLocaleString()}
               </span>
@@ -3036,88 +2827,31 @@ export const GlobalReportsView: React.FC = () => {
 
       {/* 7. REALIZED CASH FLOW STATEMENT */}
       {selectedReportType === 'cash_flow' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6">
-          <h2 className="text-lg font-black text-slate-900 border-b pb-3 flex items-center gap-2">
-            <DollarSign className="w-5 h-5 text-purple-600" />
-            Realized Cash Flow Statement
-          </h2>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-xl">
-              <p className="text-xs font-bold text-emerald-800 uppercase">Realized Cash Inflows (+)</p>
-              <p className="text-2xl font-black text-emerald-900 font-mono mt-1">৳{totalCashInflow.toLocaleString()}</p>
-              <p className="text-[10px] text-emerald-700 mt-1 font-medium">
-                POS Sales + Down Payments + EMI Collections
-              </p>
-            </div>
-
-            <div className="bg-rose-50 border border-rose-200 p-4 rounded-xl">
-              <p className="text-xs font-bold text-rose-800 uppercase">Cash Outflows (-)</p>
-              <p className="text-2xl font-black text-rose-900 font-mono mt-1">
-                ৳{(totalStockProcurementOutflow + totalOperatingExpenses).toLocaleString()}
-              </p>
-              <p className="text-[10px] text-rose-700 mt-1 font-medium">Supplier PO Payments + Operating Expenses</p>
-            </div>
-
-            <div className="bg-slate-900 text-white p-4 rounded-xl shadow">
-              <p className="text-xs font-bold text-slate-300 uppercase">Net Realized Cash Position</p>
-              <p className={`text-2xl font-black font-mono mt-1 ${netCashFlow >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                ৳{netCashFlow.toLocaleString()}
-              </p>
-              <p className="text-[10px] text-slate-400 mt-1 font-medium">Actual net liquidity generated in period</p>
-            </div>
-          </div>
-
-          <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-              Itemized Cash Inflow Channels
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="bg-white p-3 rounded-lg border border-slate-200">
-                <span className="text-slate-500 text-[11px] block">Direct POS Sales Cash</span>
-                <span className="font-bold font-mono text-sm text-slate-900">৳{periodPosCashTotal.toLocaleString()}</span>
-              </div>
-              <div className="bg-white p-3 rounded-lg border border-slate-200">
-                <span className="text-slate-500 text-[11px] block">Installment Down Payments</span>
-                <span className="font-bold font-mono text-sm text-slate-900">৳{periodDownPaymentTotal.toLocaleString()}</span>
-              </div>
-              <div className="bg-white p-3 rounded-lg border border-slate-200">
-                <span className="text-slate-500 text-[11px] block">EMI Installments Collected</span>
-                <span className="font-bold font-mono text-sm text-emerald-700">৳{periodEmiCollectionTotal.toLocaleString()}</span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">({filteredInstallmentCollections.length} EMIs)</span>
-              </div>
-            </div>
-          </div>
-        </div>
+        <section className="rpt-statement overflow-hidden bg-white border rounded-xl" style={{ borderColor: RC.line }}>
+          <StatementRow label="Cash sales" value={periodPosCashTotal} indent />
+          <StatementRow label="Installment down payments" value={periodDownPaymentTotal} indent />
+          <StatementRow label="Installments collected" value={periodEmiCollectionTotal} indent />
+          <StatementRow label="Money in" value={totalCashInflow} total />
+          <StatementRow label="Paid to suppliers" value={-totalStockProcurementOutflow} indent />
+          <StatementRow label="Expenses paid" value={-totalOperatingExpenses} indent />
+          <StatementRow label="Money out" value={-(totalStockProcurementOutflow + totalOperatingExpenses)} total />
+          <StatementRow label="Net cash" value={netCashFlow} grand />
+        </section>
       )}
 
       {/* 8. RECEIVABLES & DUES AGING */}
       {selectedReportType === 'receivables' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-          <h2 className="text-lg font-black text-slate-900 border-b pb-3 flex items-center gap-2">
-            <Users className="w-5 h-5 text-purple-600" />
-            Accounts Receivable & Customer Dues Aging Ledger
-          </h2>
+        <div className="rpt-body space-y-5">
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="bg-rose-50 p-4 rounded-xl border border-rose-200">
-              <p className="text-xs font-bold text-rose-800 uppercase">Total Immediate Customer Dues</p>
-              <p className="text-2xl font-black text-rose-700 font-mono mt-1">৳{totalOutstandingDues.toLocaleString()}</p>
-            </div>
 
-            <div className="bg-purple-50 p-4 rounded-xl border border-purple-200">
-              <p className="text-xs font-bold text-purple-800 uppercase">Remaining Installment Financed Balance</p>
-              <p className="text-2xl font-black text-purple-900 font-mono mt-1">৳{totalFinancedEmiBalance.toLocaleString()}</p>
-            </div>
-          </div>
-
-          <table className="w-full text-left text-xs border-collapse">
+          <div className="overflow-x-auto">
+<table className="w-full text-left text-xs border-collapse">
             <thead className="bg-slate-100 font-bold border-b">
               <tr>
-                <th className="p-3">Customer Name</th>
+                <th className="p-3">Customer</th>
                 <th className="p-3">Phone</th>
-                <th className="p-3 text-right">Total Purchases</th>
-                <th className="p-3 text-right">Outstanding Due</th>
+                <th className="p-3 text-right">Purchases</th>
+                <th className="p-3 text-right">Due</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-mono">
@@ -3133,25 +2867,22 @@ export const GlobalReportsView: React.FC = () => {
                 ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
       {/* 9. INVENTORY STOCK VALUATION */}
       {selectedReportType === 'stocks' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-          <h2 className="text-lg font-black text-slate-900 border-b pb-3 flex items-center gap-2">
-            <Layers className="w-5 h-5 text-purple-600" />
-            Inventory Asset Stock Valuation Report
-          </h2>
+        <div className="rpt-body space-y-5">
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-slate-100 font-bold border-b">
               <tr>
-                <th className="p-3">Product Name</th>
+                <th className="p-3">Product</th>
                 <th className="p-3">Brand</th>
-                <th className="p-3 text-center">Stock Qty</th>
-                <th className="p-3 text-right">Cost Price</th>
-                <th className="p-3 text-right">Retail Price</th>
-                <th className="p-3 text-right">Total Asset Valuation</th>
+                <th className="p-3 text-center">Stock</th>
+                <th className="p-3 text-right">Cost</th>
+                <th className="p-3 text-right">Retail</th>
+                <th className="p-3 text-right">Value at cost</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-mono">
@@ -3174,68 +2905,26 @@ export const GlobalReportsView: React.FC = () => {
 
       {/* 10. PRODUCT CATEGORY WISE SALES REPORT */}
       {selectedReportType === 'category_sales' && (
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b pb-3">
-            <div>
-              <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                <Tag className="w-5 h-5 text-purple-600" />
-                Product Category Wise Sales & Stock Performance Report
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Breakdown showing units sold (how many TVs, ACs, Refrigerators, etc. sold), revenue, COGS, profit margins, and current stock availability.
-              </p>
-            </div>
+        <div className="rpt-body space-y-5">
+          <div className="rpt-tools flex flex-wrap items-center gap-2">
             
-            <div className="bg-purple-50 text-purple-900 px-3 py-1.5 rounded-xl border border-purple-200 text-xs font-bold font-mono">
-              {categorySalesDetailedList.length} Active Categories
-            </div>
           </div>
 
-          {/* Category Summary KPIs */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
-              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Total Units Sold</span>
-              <span className="text-xl font-black text-slate-900 font-mono mt-1 block">
-                {categorySalesDetailedList.reduce((sum, c) => sum + c.unitsSold, 0)} Units
-              </span>
-            </div>
-
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
-              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Gross Category Revenue</span>
-              <span className="text-xl font-black text-slate-900 font-mono mt-1 block">
-                ৳{categorySalesDetailedList.reduce((sum, c) => sum + c.grossRevenue, 0).toLocaleString()}
-              </span>
-            </div>
-
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
-              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Total Category COGS</span>
-              <span className="text-xl font-black text-slate-700 font-mono mt-1 block">
-                ৳{categorySalesDetailedList.reduce((sum, c) => sum + c.cogs, 0).toLocaleString()}
-              </span>
-            </div>
-
-            <div className="bg-emerald-50 p-4 rounded-xl border border-emerald-200">
-              <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">Net Category Profit</span>
-              <span className="text-xl font-black text-emerald-700 font-mono mt-1 block">
-                ৳{categorySalesDetailedList.reduce((sum, c) => sum + c.netProfit, 0).toLocaleString()}
-              </span>
-            </div>
-          </div>
 
           {/* Category Sales Table */}
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-slate-100 font-bold text-slate-700 border-b">
                 <tr>
-                  <th className="p-3">Category Name</th>
-                  <th className="p-3 text-center">Units Sold</th>
-                  <th className="p-3 text-center">Sales Invoices</th>
-                  <th className="p-3 text-right">Gross Revenue</th>
+                  <th className="p-3">Category</th>
+                  <th className="p-3 text-center">Units sold</th>
+                  <th className="p-3 text-center">Invoices</th>
+                  <th className="p-3 text-right">Sales</th>
                   <th className="p-3 text-right">COGS</th>
-                  <th className="p-3 text-right">Net Profit</th>
-                  <th className="p-3 text-right">Profit Margin %</th>
-                  <th className="p-3 text-center">Available Stock</th>
-                  <th className="p-3 text-right">Stock Valuation</th>
+                  <th className="p-3 text-right">Profit</th>
+                  <th className="p-3 text-right">Margin</th>
+                  <th className="p-3 text-center">In stock</th>
+                  <th className="p-3 text-right">Stock value</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-mono">
@@ -3283,6 +2972,8 @@ export const GlobalReportsView: React.FC = () => {
         </div>
       )}
 
+        </div>
+      </div>
     </div>
   );
 };

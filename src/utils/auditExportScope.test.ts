@@ -59,16 +59,19 @@ test('every section is covered exactly once across the filters', () => {
 test('a seventh combined filter exists', () => {
   assert.ok(/'full_report'/.test(source), 'full_report tab must exist');
   assert.ok(
-    /TAX FILING & COMPLIANCE AUDIT REPORT \(Combined\)/.test(source),
-    'the combined option must be listed in the filter menu'
+    /\{ id: 'full_report', label: 'Complete filing pack' \}/.test(source),
+    'the combined option must be listed in the report list'
   );
 });
 
 test('only the combined filter bundles every section', () => {
   const spec = source.slice(source.indexOf('const getExportSpec'), source.indexOf('const handleExportTaxPDF'));
   assert.ok(/case 'full_report'/.test(spec), 'full_report must be a case in getExportSpec');
-  // the combined case is the one that spreads all sections
-  assert.ok(/\.\.\.all/.test(spec), 'full_report must include all audit sections');
+  // the combined case is the one that lists every section
+  const full = spec.slice(spec.indexOf("case 'full_report'"));
+  ['S.profit_loss()', 'S.sales()', 'S.product_sales()', 'S.purchases()', 'S.purchase_lines()', 'S.expenses()', '...buildStatementSections()'].forEach((part) =>
+    assert.ok(full.includes(part), `full_report must include ${part}`)
+  );
   // and the per-tab cases must use pick(), not the whole list
   ['profit_loss', 'sales', 'product_sales', 'purchases', 'expenses'].forEach((tab) => {
     const idx = spec.indexOf(`case '${tab}'`);
@@ -78,7 +81,7 @@ test('only the combined filter bundles every section', () => {
 
 test('the PDF title and filename follow the active filter', () => {
   assert.ok(/title,\s*$/m.test(source) || /title,/.test(source), 'PDF title must come from the export spec');
-  assert.ok(/Amanot_\$\{fileTag\}_/.test(source), 'filename must vary per filter');
+  assert.ok(/Amanot_Audit_\$\{fileTag\}_/.test(source), 'filename must vary per filter');
   // The combined title still exists, but only inside the full_report case —
   // generateBrandedReportPDF itself must receive the variable, never a literal.
   const pdfCall = source.slice(source.indexOf('const handleExportTaxPDF'));
