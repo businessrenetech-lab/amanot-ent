@@ -15,6 +15,7 @@ interface Settings {
   amanotElectronicsPhone?: string;
   amanotEnterpriseAddress?: string;
   amanotEnterprisePhone?: string;
+  showPreparedBy?: boolean;
 }
 
 type WholesaleBalance = { previousBalance: number; closingBalance: number };
@@ -479,7 +480,7 @@ export function buildCashMemo(
       <p class="cm-cust-line">Mobile: <b>${esc(invoice.customerPhone)}</b></p>
     </div>
     <dl class="cm-dl">
-      <dt>Prepared by</dt><dd>${esc(invoice.createdByStaffName || 'Authorized staff')}</dd>
+      ${settings?.showPreparedBy ? `<dt>Prepared by</dt><dd>${esc(invoice.createdByStaffName || 'Authorized staff')}</dd>` : ''}
       ${invoice.srName ? `<dt>SR</dt><dd>${esc(invoice.srName)}</dd>` : ''}
       ${
         invoice.isDraft

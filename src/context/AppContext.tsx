@@ -881,6 +881,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateStaffUsers = (users: StaffUser[]) => {
     setStaffUsers(users);
+    const me = users.find((u) => u.id === currentUser?.id);
+    if (me && (me.name !== currentUser.name || me.assignedBusiness !== currentUser.assignedBusiness)) {
+      setCurrentUser((prev) => ({ ...prev, name: me.name, assignedBusiness: me.assignedBusiness }));
+    }
     showToast('Staff access & permissions updated.');
   };
 

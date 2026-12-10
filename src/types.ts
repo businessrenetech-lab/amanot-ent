@@ -602,4 +602,6 @@ export interface AppSettings {
   catalogImports?: string[];
   /** Sales representatives (SR) chosen at the POS and printed on invoices. */
   salesReps?: string[];
+  /** Print the staff member's name ("Prepared by") on POS memos and invoices. Off by default. */
+  showPreparedBy?: boolean;
 }

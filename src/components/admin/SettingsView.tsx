@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { SalesRepsCard, StartFreshCard } from './SettingsExtras';
-import { Settings, Eye, EyeOff, Smartphone, Building2, Save, CheckCircle2, Landmark, ExternalLink, ImageIcon, Upload, Trash2, Plus } from 'lucide-react';
+import { Settings, FileText, Eye, EyeOff, Smartphone, Building2, Save, CheckCircle2, Landmark, ExternalLink, ImageIcon, Upload, Trash2, Plus } from 'lucide-react';
 
 export const SettingsView: React.FC = () => {
   const { settings, updateSettings, accounts, brands, setActiveTab, showToast } = useApp();
@@ -44,9 +44,16 @@ export const SettingsView: React.FC = () => {
   };
 
   // Brands that have a slot shown in the uploader (known brands ∪ any brand already having a logo)
+  // (one slot per brand, ignoring letter case: "Gree" and "gree" are the same brand)
   const logoBrandList = Array.from(
-    new Set([...brands, ...Object.keys(brandLogos)].map((b) => b.trim()).filter(Boolean))
-  );
+    new Map(
+      [...brands, ...Object.keys(brandLogos)]
+        .map((b) => b.trim())
+        .filter(Boolean)
+        .map((b) => [b.toLowerCase(), b] as const)
+        .reverse()
+    ).values()
+  ).reverse();
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,6 +115,32 @@ export const SettingsView: React.FC = () => {
               Note: When prices are hidden, products will display "Call for Price / Get a Quote". Clicking the button prompts visitors to submit their Name & Phone number directly to your back-office Quotation CRM!
             </p>
           )}
+        </div>
+
+        {/* Invoices and memos */}
+        <div className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-200 space-y-3">
+          <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2 border-b pb-3">
+            <FileText className="w-4 h-4 text-slate-700" />
+            Invoices and memos
+          </h2>
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-[13px] font-bold text-slate-800">Show "Prepared by" on memos</p>
+              <p className="text-[12px] text-slate-500 mt-0.5">
+                Prints the name of the staff member who made the sale on the POS memo and the colour invoice. Saves straight away.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={!!settings.showPreparedBy}
+              aria-label='Show "Prepared by" on memos'
+              onClick={() => updateSettings({ showPreparedBy: !settings.showPreparedBy })}
+              className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${settings.showPreparedBy ? 'bg-[#2E3192]' : 'bg-slate-300'}`}
+            >
+              <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${settings.showPreparedBy ? 'translate-x-5' : ''}`} />
+            </button>
+          </div>
         </div>
 
         {/* 2. Alpha SMS API Settings */}

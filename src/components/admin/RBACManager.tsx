@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { StaffUser, BusinessType } from '../../types';
 import { createStaffUser } from '../../api/sync';
-import { ShieldAlert, UserPlus, Save, Loader2, X, KeyRound } from 'lucide-react';
+import { ShieldAlert, UserPlus, Save, Loader2, X, KeyRound, Pencil } from 'lucide-react';
 
 const PERMISSION_FIELDS: { key: keyof StaffUser['permissions']; label: string }[] = [
   { key: 'canViewGlobalReports', label: 'View Global Real Financials' },
@@ -40,6 +40,18 @@ export const RBACManager: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
 
   const markDirty = () => setDirty(true);
+
+  // Renaming a staff member (the name printed on sales and shown in the app)
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const commitRename = () => {
+    const v = renameValue.trim().replace(/\s+/g, ' ');
+    if (renamingId && v) {
+      setUsers((prev) => prev.map((u) => (u.id === renamingId ? { ...u, name: v } : u)));
+      markDirty();
+    }
+    setRenamingId(null);
+  };
 
   const handleBusinessChange = (userId: string, newBiz: 'all' | BusinessType) => {
     setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, assignedBusiness: newBiz } : u)));
@@ -141,7 +153,43 @@ export const RBACManager: React.FC = () => {
                     {u.role === 'super_admin' ? '⚡ Super Admin' : 'Staff Member'}
                     {isSelf && ' • You'}
                   </span>
-                  <h3 className="text-base font-black text-slate-900">{u.name}</h3>
+                  {renamingId === u.id ? (
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <input
+                        autoFocus
+                        aria-label={`New name for ${u.name}`}
+                        value={renameValue}
+                        onChange={(e) => setRenameValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') commitRename();
+                          if (e.key === 'Escape') setRenamingId(null);
+                        }}
+                        className="h-8 px-2 border rounded-lg text-sm font-bold text-slate-900 min-w-0 w-48"
+                      />
+                      <button type="button" onClick={commitRename} className="h-8 px-2.5 rounded-lg bg-[#2E3192] text-white text-xs font-bold">
+                        OK
+                      </button>
+                      <button type="button" onClick={() => setRenamingId(null)} className="h-8 px-2 rounded-lg border text-xs font-bold text-slate-600">
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <h3 className="text-base font-black text-slate-900 flex items-center gap-1.5">
+                      {u.name}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRenamingId(u.id);
+                          setRenameValue(u.name);
+                        }}
+                        aria-label={`Change name of ${u.name}`}
+                        title="Change name"
+                        className="p-1 rounded-md text-slate-400 hover:text-[#2E3192] hover:bg-slate-100"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    </h3>
+                  )}
                   <p className="text-xs text-slate-500 font-mono break-all">{u.email}</p>
                 </div>
 

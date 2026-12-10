@@ -20,6 +20,7 @@ interface Settings {
   amanotElectronicsPhone?: string;
   amanotEnterpriseAddress?: string;
   amanotEnterprisePhone?: string;
+  showPreparedBy?: boolean;
 }
 
 type WholesaleBalance = { previousBalance: number; closingBalance: number };
@@ -458,7 +459,7 @@ function buildCashMemo(
       <dt>Invoice No.</dt><dd class="cm-strong cm-nowrap">${esc(invoice.id)}</dd>
       <dt>Date</dt><dd>${formatDate(invoice.createdAt)}</dd>
       ${time ? `<dt>Entry Time</dt><dd>${time}</dd>` : ''}
-      <dt>Prepared By</dt><dd>${esc(invoice.createdByStaffName || 'Authorized Staff')}</dd>
+      ${settings?.showPreparedBy ? `<dt>Prepared By</dt><dd>${esc(invoice.createdByStaffName || 'Authorized Staff')}</dd>` : ''}
       ${invoice.srName ? `<dt>SR</dt><dd class="cm-strong">${esc(invoice.srName)}</dd>` : ''}
       ${
         invoice.isDraft
