@@ -106,7 +106,7 @@ export function groupByOrder(
   const orphans = new Map<string, OrderGroup>();
   for (const adj of adjustments) {
     const k = norm(adj.orderNo);
-    if (!k) continue;
+    if (!k || adj.convertedToPoId) continue;
     const g = groups.find((x) => norm(x.orderNo || undefined) === k && x.business === adj.business) || groups.find((x) => norm(x.orderNo || undefined) === k);
     if (g) {
       g.adjustments.push(adj);

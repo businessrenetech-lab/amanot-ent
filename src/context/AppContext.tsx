@@ -340,6 +340,14 @@ interface AppContextType {
     paymentMethod?: 'cash' | 'bank' | 'mfs' | 'cheque';
     orderNo: string;
     challan?: PurchaseAttachment;
+    /**
+     * The units are already in stock (they came in through a stock adjustment).
+     * Record the delivery, supplier balance and payment without adding stock or
+     * changing product prices, and mark these adjustments as replaced by it.
+     */
+    fromAdjustmentIds?: string[];
+    /** Date the stock actually arrived (YYYY-MM-DD); defaults to today. */
+    receivedOn?: string;
   }) => PurchaseOrder;
   /** Super admin: clear all transactions and customers, set stock and balances to 0. Products stay. */
   startFresh: () => void;
@@ -2484,6 +2492,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     paymentMethod?: 'cash' | 'bank' | 'mfs' | 'cheque';
     orderNo: string;
     challan?: PurchaseAttachment;
+    /**
+     * The units are already in stock (they came in through a stock adjustment).
+     * Record the delivery, supplier balance and payment without adding stock or
+     * changing product prices, and mark these adjustments as replaced by it.
+     */
+    fromAdjustmentIds?: string[];
+    /** Date the stock actually arrived (YYYY-MM-DD); defaults to today. */
+    receivedOn?: string;
   }): PurchaseOrder => {
     const supp = suppliers.find((s) => s.id === data.supplierId);
     // Reuse the spelling of an earlier delivery under the same order (case-insensitive).
@@ -2500,7 +2516,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       let targetProdId = item.productId;
 
-      if (item.productId && !item.isNewProduct) {
+      if (data.fromAdjustmentIds?.length) {
+        // Stock already counted through the adjustment: only fill in a missing supplier
+        setProducts((pPrev) =>
+          pPrev.map((p) =>
+            p.id === item.productId && !p.supplierId
+              ? { ...p, supplierId: data.supplierId, supplierName: supp ? supp.companyName : p.supplierName }
+              : p
+          )
+        );
+      } else if (item.productId && !item.isNewProduct) {
         // Existing product: increase stock and update prices if provided
         setProducts((pPrev) =>
           pPrev.map((p) => {
@@ -2580,7 +2605,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       totalCost: grandTotalCost,
       paidAmount: data.paidAmount,
       paymentStatus: due === 0 ? 'paid' : data.paidAmount > 0 ? 'partial' : 'due',
-      createdAt: new Date().toISOString().split('T')[0],
+      createdAt: data.receivedOn || new Date().toISOString().split('T')[0],
       notes:
         data.notes ||
         (data.requisitionId
@@ -2595,6 +2620,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setPurchaseOrders((prev) => [newPO, ...prev]);
+
+    if (data.fromAdjustmentIds?.length) {
+      const ids = new Set(data.fromAdjustmentIds);
+      setStockAdjustments((prev) =>
+        prev.map((a) =>
+          ids.has(a.id)
+            ? { ...a, convertedToPoId: newPOId, notes: [a.notes, `Supplier details added as ${newPOId} by ${currentUser?.name || 'Admin'}`].filter(Boolean).join(' · ') }
+            : a
+        )
+      );
+    }
 
     // Update supplier balance (add the net due owed)
     if (supp) {
@@ -2641,7 +2677,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
 
-    showToast(`Stock received against order ${orderNo}: ${data.items.reduce((t, i) => t + i.quantity, 0)} unit(s) added.`);
+    showToast(
+      data.fromAdjustmentIds?.length
+        ? `Supplier details added to order ${orderNo}. Stock was already counted, so it did not change.`
+        : `Stock received against order ${orderNo}: ${data.items.reduce((t, i) => t + i.quantity, 0)} unit(s) added.`
+    );
     return newPO;
   };
 
@@ -2687,6 +2727,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deletePurchaseOrder = (id: string) => {
     setPurchaseOrders((prev) => prev.filter((p) => p.id !== id));
+    // Adjustments that had supplier details added as this entry count on their own again
+    setStockAdjustments((prev) =>
+      prev.some((a) => a.convertedToPoId === id) ? prev.map((a) => (a.convertedToPoId === id ? { ...a, convertedToPoId: undefined } : a)) : prev
+    );
     showToast(`Purchase Order #${id} deleted.`);
   };
 

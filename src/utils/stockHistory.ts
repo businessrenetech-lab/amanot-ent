@@ -63,6 +63,8 @@ export function buildStockEntries(purchaseOrders: PurchaseOrder[], adjustments: 
     });
   }
   for (const a of adjustments) {
+    // Replaced by the supplier delivery created from it; that row shows the units
+    if (a.convertedToPoId) continue;
     rows.push({
       key: `adj_${a.id}`,
       date: a.createdAt,

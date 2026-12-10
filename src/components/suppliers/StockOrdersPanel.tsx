@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Paperclip, PackagePlus, Printer, Search, Tra
 import type { AppSettings, PurchaseOrder, PurchaseAttachment, StockAdjustment, SupplierPayment } from '../../types';
 import { openAttachmentUrl } from '../../api/sync';
 import { groupByOrder, totalsOf, type OrderGroup } from '../../utils/orderGroups';
+import { AddSupplierDetailsModal } from '../inventory/AddSupplierDetailsModal';
 import { printOrderList, printOrderReport } from '../../utils/orderReportPrint';
 
 export { groupByOrder };
@@ -266,14 +267,26 @@ const OrderDetail: React.FC<{
   onDelete: (po: PurchaseOrder) => void;
 }> = ({ g, settings, printedBy, onPayOrder, onPayEntry, onDelete }) => {
   const paidSum = g.payments.reduce((t, p) => t + p.amount, 0);
+  const [attaching, setAttaching] = useState(false);
   if (g.noDelivery) {
     return (
       <div className="px-5 pb-5 pt-1 bg-slate-50 space-y-3">
-        <p className="text-sm text-slate-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Stock was changed under this order no. with a stock adjustment, but no supplier delivery was recorded. There is no supplier,
-          cost or amount owed on file, so it is not in the Purchases report or supplier balances. To record it properly, use Receive
-          stock with this order no.
-        </p>
+        <div className="flex flex-wrap items-start gap-3 text-sm text-slate-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          <p className="flex-1 min-w-[240px]">
+            Stock was changed under this order no. with a stock adjustment, but no supplier delivery was recorded. There is no supplier,
+            cost or amount owed on file, so it is not in the Purchases report or supplier balances.
+          </p>
+          {g.adjustments.some((a) => a.adjustmentType === 'increase') && (
+            <button
+              type="button"
+              onClick={() => setAttaching(true)}
+              className="px-3 py-1.5 rounded-lg bg-[#2E3192] hover:bg-[#25277A] text-white text-xs font-semibold"
+            >
+              Add supplier details
+            </button>
+          )}
+        </div>
+        {attaching && <AddSupplierDetailsModal adjustments={g.adjustments} onClose={() => setAttaching(false)} />}
         <DetailTable
           caption="Stock adjustments under this order no."
           head={['Date', 'Product', 'Change', 'Reason', 'By']}

@@ -3,6 +3,10 @@ import { useApp } from '../../context/AppContext';
 import { SaleInvoice } from '../../types';
 import { Printer, FileDown, X } from 'lucide-react';
 import { buildCashMemo, exportCustomerInvoicePDF, printCashMemo } from '../../utils/invoicePdfExport';
+import { buildClassicMemo, exportClassicInvoicePDF, printClassicMemo } from '../../utils/posMemoClassic';
+
+type MemoStyle = 'classic' | 'color';
+const STYLE_KEY = 'amanat_invoice_style';
 import { formatDate } from '../../utils/formatDate';
 
 interface BrandedReceiptModalProps {
@@ -33,6 +37,22 @@ export const BrandedReceiptModal: React.FC<BrandedReceiptModalProps> = ({ invoic
   const onClose = propOnClose || (() => setActiveReceiptInvoice(null));
 
   // Shrink the A4 preview to fit the window (an A4 sheet is 210mm ≈ 794px wide).
+  // Two versions: the original POS memo and the colour invoice (last choice remembered)
+  const [style, setStyleState] = useState<MemoStyle>(() => {
+    try {
+      return localStorage.getItem(STYLE_KEY) === 'color' ? 'color' : 'classic';
+    } catch {
+      return 'classic';
+    }
+  });
+  const setStyle = (v: MemoStyle) => {
+    setStyleState(v);
+    try {
+      localStorage.setItem(STYLE_KEY, v);
+    } catch {
+      /* ignore */
+    }
+  };
   const previewRef = useRef<HTMLDivElement>(null);
   const [previewZoom, setPreviewZoom] = useState(1);
   useEffect(() => {
@@ -47,7 +67,7 @@ export const BrandedReceiptModal: React.FC<BrandedReceiptModalProps> = ({ invoic
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [invoice]);
+  }, [invoice, style]);
 
   // Esc closes the window
   useEffect(() => {
@@ -71,7 +91,18 @@ export const BrandedReceiptModal: React.FC<BrandedReceiptModalProps> = ({ invoic
   const previousBalance = Math.max(0, Math.round(closingBalance - (invoice.dueAmount || 0)));
   const wholesaleBalance = isWholesale ? { previousBalance, closingBalance } : undefined;
 
-  const memo = buildCashMemo(invoice, settings, installmentPlan, wholesaleBalance);
+  const memo =
+    style === 'classic'
+      ? buildClassicMemo(invoice, settings, installmentPlan, wholesaleBalance)
+      : buildCashMemo(invoice, settings, installmentPlan, wholesaleBalance);
+  const doPrint = () =>
+    style === 'classic'
+      ? printClassicMemo(invoice, settings, installmentPlan, wholesaleBalance)
+      : printCashMemo(invoice, settings, installmentPlan, wholesaleBalance);
+  const doPdf = () =>
+    style === 'classic'
+      ? exportClassicInvoicePDF(invoice, settings, installmentPlan, wholesaleBalance)
+      : exportCustomerInvoicePDF(invoice, settings, installmentPlan, wholesaleBalance);
 
   // Same balance the printed invoice shows
   const due = Math.max(0, invoice.grandTotal - (invoice.isDraft ? 0 : invoice.paidAmount));
@@ -110,10 +141,28 @@ export const BrandedReceiptModal: React.FC<BrandedReceiptModalProps> = ({ invoic
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="radiogroup" aria-label="Invoice version" className="inline-flex p-0.5 rounded-lg border" style={{ borderColor: C.line, background: C.soft }}>
+              {([
+                ['classic', 'POS memo'],
+                ['color', 'Colour invoice']
+              ] as const).map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="radio"
+                  aria-checked={style === v}
+                  onClick={() => setStyle(v)}
+                  className="h-8 px-3 rounded-md text-[12.5px] font-medium"
+                  style={style === v ? { background: '#fff', color: C.ink, boxShadow: '0 1px 2px rgba(16,24,40,.08)' } : { color: C.muted }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
-              onClick={() => printCashMemo(invoice, settings, installmentPlan, wholesaleBalance)}
+              onClick={doPrint}
               className={`${btn} border bg-white hover:bg-[#F6F7F9]`}
               style={{ borderColor: C.line, color: C.ink }}
             >
@@ -121,7 +170,7 @@ export const BrandedReceiptModal: React.FC<BrandedReceiptModalProps> = ({ invoic
             </button>
             <button
               type="button"
-              onClick={() => exportCustomerInvoicePDF(invoice, settings, installmentPlan, wholesaleBalance)}
+              onClick={doPdf}
               className={`${btn} text-white bg-[#2E3192] hover:bg-[#25277A]`}
               title="Opens the invoice in a new tab. Choose Save as PDF in the print window."
             >
@@ -145,7 +194,7 @@ export const BrandedReceiptModal: React.FC<BrandedReceiptModalProps> = ({ invoic
             style={{ zoom: previewZoom, boxShadow: '0 1px 2px rgba(16,24,40,.06), 0 8px 24px rgba(16,24,40,.08)' }}
             className="w-fit mx-auto rounded-sm overflow-hidden"
           >
-            <style>{memo.css}</style>
+            <style key={style}>{memo.css}</style>
             <div id="printable-receipt" className="cm-sheet" dangerouslySetInnerHTML={{ __html: memo.html }} />
           </div>
         </div>

@@ -338,6 +338,8 @@ export const GlobalReportsView: React.FC = () => {
 
   const filteredStockAdjustments = useMemo(() => {
     return (stockAdjustments || []).filter((sa) => {
+      // Now recorded as a supplier delivery (shown under Purchases)
+      if (sa.convertedToPoId) return false;
       if (businessScope !== 'all' && sa.business !== businessScope) return false;
 
       const dateStr = sa.createdAt.substring(0, 10);

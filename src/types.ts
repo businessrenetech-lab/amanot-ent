@@ -470,6 +470,11 @@ export interface StockAdjustment {
   reason: string; // e.g., Audit Variance, Found Stock, Physical Count Shift, Barcode Correction
   /** Supplier order no. the stock change is filed under. */
   orderNo?: string;
+  /**
+   * Set when supplier details were added later: this supplier delivery now
+   * records the same units, so the adjustment no longer counts on its own.
+   */
+  convertedToPoId?: string;
   notes?: string;
   performedBy: string;
   createdAt: string;

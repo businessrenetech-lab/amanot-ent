@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { groupByOrder } from './orderGroups';
 import test from 'node:test';
 import { buildStockEntries } from './stockHistory';
 import type { PurchaseOrder, StockAdjustment } from '../types';
@@ -33,4 +34,24 @@ test('supplier deliveries and adjustments become one dated list, newest first', 
   assert.equal(received.orderNo, 'EM-55');
   assert.equal(received.supplierName, 'Electro Mart');
   assert.deepEqual(received.source, { type: 'po', poId: 'PO-1', line: 0 });
+});
+
+test('an adjustment that had supplier details added is shown once, as the delivery', () => {
+  const adj = {
+    id: 'ADJ-BULK-1', business: 'amanot_electronics', productId: 'p1', productName: 'AC', sku: 'S', brand: 'Gree', category: 'AC',
+    adjustmentType: 'increase', quantity: 4, reason: 'Bulk edit', orderNo: 'OLD-1', performedBy: 'Owner',
+    createdAt: '2026-12-01T10:00:00Z', convertedToPoId: 'PO-7'
+  } as StockAdjustment;
+  const po = {
+    id: 'PO-7', business: 'amanot_electronics', supplierId: 's1', supplierName: 'Electro Mart', orderNo: 'OLD-1',
+    items: [{ productId: 'p1', productName: 'AC', quantity: 4, costPrice: 50000, totalCost: 200000 }],
+    totalCost: 200000, paidAmount: 0, paymentStatus: 'due', createdAt: '2026-12-01'
+  } as PurchaseOrder;
+  const rows = buildStockEntries([po], [adj]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].kind, 'received');
+  assert.equal(rows.reduce((t, r) => t + r.qty, 0), 4);
+  const groups = groupByOrder([po], [adj], [], new Set(['old-1']));
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].adjustedUnits, 0);
 });

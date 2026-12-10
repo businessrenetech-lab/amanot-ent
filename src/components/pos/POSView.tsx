@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useApp } from '../../context/AppContext';
 import { BrandLogo } from '../common/BrandLogo';
 import { Product, BusinessType, PaymentMode, SaleInvoice } from '../../types';
-import { exportCustomerInvoicePDF } from '../../utils/invoicePdfExport';
+import { exportClassicInvoicePDF } from '../../utils/posMemoClassic';
 import { getCompatiblePaymentAccounts, resolvePaymentAccount } from '../../utils/paymentAccounts';
 import { findCustomerByPhone, searchCustomersByPhone, phonesMatch } from '../../utils/phone';
 import { searchProducts, normalizeSearchText } from '../../utils/productSearch';
@@ -883,7 +883,7 @@ export const POSView: React.FC = () => {
       const installmentPlan = installmentPlans.find(
         (plan) => plan.id === completedInvoice.installmentPlanId || plan.invoiceId === completedInvoice.id
       );
-      exportCustomerInvoicePDF(completedInvoice, settings, installmentPlan);
+      exportClassicInvoicePDF(completedInvoice, settings, installmentPlan);
       setActiveReceiptInvoice(null);
     }
 

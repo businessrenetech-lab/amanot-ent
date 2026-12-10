@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { SaleInvoice, BusinessType } from '../../types';
 import { exportCustomerInvoicePDF } from '../../utils/invoicePdfExport';
+import { exportClassicInvoicePDF } from '../../utils/posMemoClassic';
 import { getCompatiblePaymentAccounts } from '../../utils/paymentAccounts';
 import { formatDate } from '../../utils/formatDate';
 import {
@@ -21,8 +22,7 @@ import {
   RotateCcw,
   Undo2,
   Edit3,
-  Trash2
-} from 'lucide-react';
+  Trash2, FileDown } from 'lucide-react';
 import { CustomerReturnModal } from './CustomerReturnModal';
 import { WholesaleSalesView } from './WholesaleSalesView';
 import { Store, Layers } from 'lucide-react';
@@ -515,10 +515,17 @@ export const InvoicesView: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => exportCustomerInvoicePDF(s, settings)}
+                  onClick={() => exportClassicInvoicePDF(s, settings)}
                   className="flex-1 min-w-[5.5rem] flex items-center justify-center gap-1.5 py-2 bg-slate-800 text-white rounded-lg text-xs font-bold"
                 >
-                  <Printer className="w-3.5 h-3.5 text-amber-400" /> Print
+                  <Printer className="w-3.5 h-3.5 text-amber-400" /> POS memo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exportCustomerInvoicePDF(s, settings)}
+                  className="flex-1 min-w-[5.5rem] flex items-center justify-center gap-1.5 py-2 bg-[#2E3192] text-white rounded-lg text-xs font-bold"
+                >
+                  <FileDown className="w-3.5 h-3.5" /> Colour
                 </button>
                 <button
                   type="button"
@@ -680,12 +687,22 @@ export const InvoicesView: React.FC = () => {
 
                         <button
                           type="button"
-                          onClick={() => exportCustomerInvoicePDF(s, settings)}
+                          onClick={() => exportClassicInvoicePDF(s, settings)}
                           className="w-8 h-8 bg-slate-800 hover:bg-slate-900 text-white rounded-lg inline-flex items-center justify-center shadow-xs"
-                          title="Print black and white invoice"
-                          aria-label="Print black and white invoice"
+                          title="POS memo: print or save as PDF"
+                          aria-label="Print or save POS memo"
                         >
                           <Printer className="w-3.5 h-3.5 text-amber-400" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => exportCustomerInvoicePDF(s, settings)}
+                          className="w-8 h-8 bg-[#2E3192] hover:bg-[#25277A] text-white rounded-lg inline-flex items-center justify-center shadow-xs"
+                          title="Colour invoice: print or save as PDF"
+                          aria-label="Print or save colour invoice"
+                        >
+                          <FileDown className="w-3.5 h-3.5" />
                         </button>
 
                         <button

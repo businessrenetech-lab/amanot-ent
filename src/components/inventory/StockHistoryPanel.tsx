@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Pencil, Search, X } from 'lucide-react';
+import { Pencil, Search, Truck, X } from 'lucide-react';
+import type { StockAdjustment } from '../../types';
+import { AddSupplierDetailsModal } from './AddSupplierDetailsModal';
 import { useApp } from '../../context/AppContext';
 import { buildStockEntries, STOCK_KIND_LABEL, StockEntry, StockEntryKind } from '../../utils/stockHistory';
 import { formatDate } from '../../utils/formatDate';
@@ -37,6 +39,22 @@ export const StockHistoryPanel: React.FC<{ productFilter?: { id: string; name: s
   const [kind, setKind] = useState<'all' | StockEntryKind>('all');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<StockEntry | null>(null);
+  const [attaching, setAttaching] = useState<StockAdjustment[] | null>(null);
+
+  /** The adjustment plus any others still without a supplier under the same order no. */
+  const openAttach = (e: StockEntry) => {
+    if (e.source.type !== 'adj') return;
+    const id = e.source.id;
+    const adj = stockAdjustments.find((a) => a.id === id);
+    if (!adj) return;
+    const k = (adj.orderNo || '').trim().toLowerCase();
+    const group = k
+      ? stockAdjustments.filter(
+          (a) => a.business === adj.business && a.adjustmentType === 'increase' && !a.convertedToPoId && (a.orderNo || '').trim().toLowerCase() === k
+        )
+      : [adj];
+    setAttaching(group);
+  };
 
   const canEdit = currentUser.role === 'super_admin' || !!currentUser.permissions?.canManageInventory;
 
@@ -156,10 +174,24 @@ export const StockHistoryPanel: React.FC<{ productFilter?: { id: string; name: s
                       {e.orderNo && <span className="font-medium">{e.orderNo}</span>}
                       {e.supplierName && <span className="block text-[11.5px]" style={{ color: C.muted }}>{e.supplierName}{e.unitCost ? `, ৳${e.unitCost.toLocaleString()} each` : ''}</span>}
                       {e.kind !== 'received' && e.reason && <span className="block text-[11.5px]" style={{ color: C.muted }}>{e.reason}</span>}
+                      {e.kind !== 'received' && e.qty > 0 && (
+                        <span className="block text-[11.5px]" style={{ color: '#B54708' }}>No supplier or cost on record</span>
+                      )}
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap" style={{ color: C.muted }}>{e.by || '—'}</td>
                     {canEdit && (
-                      <td className="px-3 py-2.5 text-right">
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                        {e.source.type === 'adj' && e.qty > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => openAttach(e)}
+                            title="Add supplier, cost and payment"
+                            className="h-8 px-2 mr-1 inline-flex items-center gap-1 rounded-md text-[12px] font-medium border hover:bg-[#F6F7F9]"
+                            style={{ color: '#2E3192', borderColor: C.line }}
+                          >
+                            <Truck className="w-3.5 h-3.5" /> Add supplier
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setEditing(e)}
@@ -180,6 +212,7 @@ export const StockHistoryPanel: React.FC<{ productFilter?: { id: string; name: s
       </div>
 
       {editing && <EditStockEntryModal entry={editing} onClose={() => setEditing(null)} />}
+      {attaching && <AddSupplierDetailsModal adjustments={attaching} onClose={() => setAttaching(null)} />}
     </div>
   );
 };
