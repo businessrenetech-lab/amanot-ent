@@ -37,6 +37,8 @@ interface Props {
   onPayOrder: (g: OrderGroup) => void;
   onPayEntry: (po: PurchaseOrder) => void;
   onDelete: (po: PurchaseOrder) => void;
+  /** Order nos. with a supplier delivery anywhere; lets adjustment-only orders be listed. */
+  deliveredOrderNos?: Set<string>;
 }
 
 export const StockOrdersPanel: React.FC<Props> = ({
@@ -51,7 +53,8 @@ export const StockOrdersPanel: React.FC<Props> = ({
   onReceive,
   onPayOrder,
   onPayEntry,
-  onDelete
+  onDelete,
+  deliveredOrderNos
 }) => {
   const [query, setQuery] = useState('');
   const [dueOnly, setDueOnly] = useState(false);
@@ -59,7 +62,9 @@ export const StockOrdersPanel: React.FC<Props> = ({
 
   const groups = useMemo(() => {
     const scoped = supplierFilter === 'all' ? purchaseOrders : purchaseOrders.filter((p) => p.supplierId === supplierFilter);
-    let all = groupByOrder(scoped, stockAdjustments, supplierPayments);
+    let all = groupByOrder(scoped, stockAdjustments, supplierPayments, deliveredOrderNos);
+    // Adjustment-only orders have no supplier, so they only show under "all suppliers"
+    if (supplierFilter !== 'all') all = all.filter((g) => !g.noDelivery);
     if (dueOnly) all = all.filter((g) => g.due > 0);
     const q = query.trim().toLowerCase();
     if (!q) return all;
@@ -70,7 +75,7 @@ export const StockOrdersPanel: React.FC<Props> = ({
         g.supplierName.toLowerCase().includes(q) ||
         g.lines.some((l) => l.name.toLowerCase().includes(q) || (l.sku || '').toLowerCase().includes(q))
     );
-  }, [purchaseOrders, stockAdjustments, supplierPayments, supplierFilter, query, dueOnly]);
+  }, [purchaseOrders, stockAdjustments, supplierPayments, supplierFilter, query, dueOnly, deliveredOrderNos]);
 
   const totals = totalsOf(groups);
   const exact = query.trim() ? groups.filter((g) => (g.orderNo || '').toLowerCase() === query.trim().toLowerCase()) : [];
@@ -186,11 +191,19 @@ export const StockOrdersPanel: React.FC<Props> = ({
                       <span className="min-w-0">
                         <span className={`block truncate text-sm font-semibold ${g.orderNo ? 'text-slate-900' : 'text-slate-500 italic'}`}>{g.orderNo || 'No order no.'}</span>
                         <span className="block text-xs text-slate-500">
-                          {g.entries.length} deliver{g.entries.length === 1 ? 'y' : 'ies'} · {g.lines.length} product{g.lines.length === 1 ? '' : 's'}
+                          {g.noDelivery
+                            ? `Stock adjusted only, ${g.adjustedUnits >= 0 ? '+' : ''}${g.adjustedUnits} units`
+                            : `${g.entries.length} deliver${g.entries.length === 1 ? 'y' : 'ies'} · ${g.lines.length} product${g.lines.length === 1 ? '' : 's'}`}
                         </span>
                       </span>
                     </span>
-                    <span className="text-sm text-slate-700 truncate">{g.supplierName}</span>
+                    {g.noDelivery ? (
+                      <span className="text-sm truncate">
+                        <span className="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800">No supplier delivery</span>
+                      </span>
+                    ) : (
+                      <span className="text-sm text-slate-700 truncate">{g.supplierName}</span>
+                    )}
                     <span className="text-sm text-slate-600 text-right lg:text-left">{fmtDate(g.last)}</span>
                     <span className="text-sm tabular-nums text-slate-900 lg:text-right">
                       <span className="lg:hidden text-slate-500">Units </span>
@@ -202,7 +215,9 @@ export const StockOrdersPanel: React.FC<Props> = ({
                       {tk(g.paid)}
                     </span>
                     <span className="text-right">
-                      {g.due > 0 ? (
+                      {g.noDelivery ? (
+                        <span className="text-xs text-slate-400">—</span>
+                      ) : g.due > 0 ? (
                         <span className="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 tabular-nums">{tk(g.due)}</span>
                       ) : (
                         <span className="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">Paid</span>
@@ -251,6 +266,33 @@ const OrderDetail: React.FC<{
   onDelete: (po: PurchaseOrder) => void;
 }> = ({ g, settings, printedBy, onPayOrder, onPayEntry, onDelete }) => {
   const paidSum = g.payments.reduce((t, p) => t + p.amount, 0);
+  if (g.noDelivery) {
+    return (
+      <div className="px-5 pb-5 pt-1 bg-slate-50 space-y-3">
+        <p className="text-sm text-slate-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          Stock was changed under this order no. with a stock adjustment, but no supplier delivery was recorded. There is no supplier,
+          cost or amount owed on file, so it is not in the Purchases report or supplier balances. To record it properly, use Receive
+          stock with this order no.
+        </p>
+        <DetailTable
+          caption="Stock adjustments under this order no."
+          head={['Date', 'Product', 'Change', 'Reason', 'By']}
+          right={[2]}
+          rows={g.adjustments.map((a) => [
+            fmtDate(a.createdAt),
+            a.productName,
+            <span className={a.adjustmentType === 'increase' ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-semibold'}>
+              {a.adjustmentType === 'increase' ? '+' : '−'}
+              {a.quantity}
+            </span>,
+            a.reason,
+            a.performedBy
+          ])}
+          foot={['Net change', '', `${g.adjustedUnits >= 0 ? '+' : ''}${g.adjustedUnits}`, '', '']}
+        />
+      </div>
+    );
+  }
   return (
     <div className="px-5 pb-5 pt-1 bg-slate-50 space-y-4">
       <div className="flex flex-wrap items-center gap-2 justify-end">

@@ -337,6 +337,12 @@ export const SuppliersView: React.FC = () => {
     });
   }, [purchaseOrders, activeBusiness, currentUser]);
 
+  // Every order no. that has a supplier delivery (any business, any supplier)
+  const deliveredOrderNos = useMemo(
+    () => new Set(purchaseOrders.map((po) => (po.orderNo || '').trim().toLowerCase()).filter(Boolean)),
+    [purchaseOrders]
+  );
+
   const filteredSupplierPayments = useMemo(() => {
     return supplierPayments.filter((sp) => {
       if (activeBusiness !== 'all' && sp.business !== activeBusiness) return false;
@@ -690,7 +696,12 @@ export const SuppliersView: React.FC = () => {
           suppliers={visibleSuppliers}
           supplierFilter={orderSupplierFilter}
           onSupplierFilterChange={setOrderSupplierFilter}
-          stockAdjustments={stockAdjustments}
+          stockAdjustments={stockAdjustments.filter(
+            (a) =>
+              (activeBusiness === 'all' || a.business === activeBusiness) &&
+              (currentUser.assignedBusiness === 'all' || a.business === currentUser.assignedBusiness)
+          )}
+          deliveredOrderNos={deliveredOrderNos}
           supplierPayments={supplierPayments}
           settings={settings}
           printedBy={currentUser?.name || 'Admin'}

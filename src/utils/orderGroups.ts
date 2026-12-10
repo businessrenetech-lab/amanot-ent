@@ -28,6 +28,11 @@ export interface OrderGroup {
   first: string;
   last: string;
   lines: OrderLine[];
+  /**
+   * True when stock was only adjusted under this order no. and no supplier
+   * delivery exists (no supplier, cost or amount owed on record).
+   */
+  noDelivery?: boolean;
 }
 
 const norm = (s?: string) => (s || '').trim().toLowerCase();
@@ -39,7 +44,13 @@ const norm = (s?: string) => (s || '').trim().toLowerCase();
 export function groupByOrder(
   pos: PurchaseOrder[],
   adjustments: StockAdjustment[] = [],
-  payments: SupplierPayment[] = []
+  payments: SupplierPayment[] = [],
+  /**
+   * Order nos. that have a supplier delivery anywhere (outside the current
+   * filter too). An adjustment under one of these is not "missing a delivery",
+   * it is just filtered out. Pass it to list adjustment-only orders.
+   */
+  deliveredOrderNos?: Set<string>
 ): OrderGroup[] {
   const map = new Map<string, OrderGroup>();
   const byPo = new Map<string, OrderGroup>();
@@ -92,14 +103,55 @@ export function groupByOrder(
 
   // Adjustments match on order no. (any supplier delivering under that number).
   const groups = [...map.values()];
+  const orphans = new Map<string, OrderGroup>();
   for (const adj of adjustments) {
     const k = norm(adj.orderNo);
     if (!k) continue;
     const g = groups.find((x) => norm(x.orderNo || undefined) === k && x.business === adj.business) || groups.find((x) => norm(x.orderNo || undefined) === k);
-    if (!g) continue;
-    g.adjustments.push(adj);
-    g.adjustedUnits += adj.adjustmentType === 'increase' ? adj.quantity : -adj.quantity;
+    if (g) {
+      g.adjustments.push(adj);
+      g.adjustedUnits += adj.adjustmentType === 'increase' ? adj.quantity : -adj.quantity;
+      continue;
+    }
+    // Stock changed under an order no. that never had a supplier delivery
+    if (!deliveredOrderNos || deliveredOrderNos.has(k)) continue;
+    const key = `a:${adj.business}:${k}`;
+    let ng = orphans.get(key);
+    if (!ng) {
+      ng = {
+        key,
+        orderNo: adj.orderNo!.trim(),
+        supplierId: '',
+        supplierName: 'No supplier delivery',
+        business: adj.business,
+        entries: [],
+        adjustments: [],
+        payments: [],
+        units: 0,
+        adjustedUnits: 0,
+        value: 0,
+        paid: 0,
+        due: 0,
+        first: adj.createdAt,
+        last: adj.createdAt,
+        lines: [],
+        noDelivery: true
+      };
+      orphans.set(key, ng);
+    }
+    const signed = adj.adjustmentType === 'increase' ? adj.quantity : -adj.quantity;
+    ng.adjustments.push(adj);
+    ng.adjustedUnits += signed;
+    if (adj.createdAt < ng.first) ng.first = adj.createdAt;
+    if (adj.createdAt > ng.last) ng.last = adj.createdAt;
+    let line = ng.lines.find((l) => l.productId === adj.productId);
+    if (!line) {
+      line = { productId: adj.productId, name: adj.productName, sku: adj.sku, brand: adj.brand, qty: 0, cost: 0, value: 0 };
+      ng.lines.push(line);
+    }
+    line.qty += signed;
   }
+  groups.push(...orphans.values());
 
   // Payments: through allocations / the single linked entry, else by supplier + order no.
   for (const p of payments) {

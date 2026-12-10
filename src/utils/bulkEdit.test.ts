@@ -112,9 +112,11 @@ test('deleting a product that still holds stock writes the loss off', () => {
 
 test('the modal warns before applying a below-cost or stock-moving batch', () => {
   const modal = fs.readFileSync(path.join(srcDir, 'components/inventory/BulkEditProductsModal.tsx'), 'utf8');
-  assert.ok(/previewImpact/.test(modal), 'an impact preview must exist');
+  assert.ok(/const nextFor = /.test(modal), 'preview and save must share one rule calculation');
   assert.ok(/belowCost/.test(modal), 'below-cost products must be counted');
-  assert.ok(/window\.confirm/.test(modal), 'a below-cost batch must require confirmation');
+  assert.ok(/acceptBelowCost/.test(modal), 'a below-cost batch must require confirmation');
+  assert.ok(/processBulkProductEntry\(/.test(modal), 'stock received in bulk must be a supplier delivery');
+  assert.ok(/Choose the supplier/.test(modal), 'a supplier is required to receive stock');
   assert.ok(/Math\.max\(0, Math\.round/.test(modal), 'prices must be clamped at zero');
 });
 

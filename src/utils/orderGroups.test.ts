@@ -57,3 +57,27 @@ test('totals add up across orders', () => {
   const t = totalsOf(groupByOrder(list));
   assert.deepEqual(t, { orders: 3, deliveries: 4, units: 7, value: 560, paid: 100, due: 460 });
 });
+
+test('stock adjusted under an order no. with no supplier delivery is listed as its own order', () => {
+  const po = {
+    id: 'PO-9', business: 'amanot_electronics', supplierId: 's1', supplierName: 'Electro Mart', orderNo: 'EM-1',
+    items: [{ productId: 'p1', productName: 'TV', quantity: 2, costPrice: 100, totalCost: 200 }],
+    totalCost: 200, paidAmount: 0, paymentStatus: 'due', createdAt: '2026-12-01'
+  } as PurchaseOrder;
+  const adj = (id: string, orderNo: string, qty: number) =>
+    ({ id, business: 'amanot_electronics', productId: 'p2', productName: 'AC', sku: 'S', brand: 'Gree', category: 'AC',
+       adjustmentType: 'increase', quantity: qty, reason: 'Bulk Edit Stock Update', orderNo, performedBy: 'Owner',
+       createdAt: '2026-12-02T10:00:00Z' }) as StockAdjustment;
+  const delivered = new Set(['em-1', 'other-business-order']);
+  const groups = groupByOrder([po], [adj('A1', 'OLD-5', 3), adj('A2', 'old-5 ', 1), adj('A3', 'EM-1', 1), adj('A4', 'OTHER-BUSINESS-ORDER', 9)], [], delivered);
+
+  const orphan = groups.find((g) => g.noDelivery)!;
+  assert.equal(groups.filter((g) => g.noDelivery).length, 1); // OTHER-BUSINESS-ORDER has a delivery elsewhere
+  assert.equal(orphan.orderNo, 'OLD-5');
+  assert.equal(orphan.adjustedUnits, 4);
+  assert.equal(orphan.value, 0);
+  assert.equal(orphan.lines[0].qty, 4);
+  assert.equal(groups.find((g) => g.orderNo === 'EM-1')!.adjustedUnits, 1);
+  // Without the delivered list, behaviour is unchanged
+  assert.equal(groupByOrder([po], [adj('A1', 'OLD-5', 3)]).some((g) => g.noDelivery), false);
+});
