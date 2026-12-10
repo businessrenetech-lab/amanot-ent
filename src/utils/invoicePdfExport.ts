@@ -63,226 +63,246 @@ const CASH_MEMO_CSS = `
   width: 210mm;
   min-height: 297mm;
   margin: 0 auto;
-  padding: 12mm 12mm 11mm;
+  padding: 10mm 12mm 10mm;
   background: #ffffff;
 }
 .cm * { box-sizing: border-box; margin: 0; padding: 0; }
 .cm {
-  --ink: #000000;
-  --soft: #3f3f3f;
-  --accent: #000000;
-  --rule: #c9c9c9;
+  --ink: #14171f;
+  --soft: #5b6270;
+  --accent: #1f3a93;
+  --accent-ink: #ffffff;
+  --tint: #eef2fb;
+  --rule: #dde1e8;
   flex: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
   font-family: 'Archivo', 'Arial Narrow', Arial, sans-serif;
-  font-size: 10.1pt;
-  line-height: 1.35;
+  font-size: 10pt;
+  line-height: 1.38;
   color: var(--ink);
   text-align: left;
   font-variant-numeric: tabular-nums lining-nums;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
-.cm-color { --accent: #1d3c8f; }
+/* Enterprise (Haier showroom) prints in its own green so the two shops never mix up */
+.cm-ent { --accent: #0d6b55; --tint: #ebf5f1; }
 
-.cm-head { text-align: center; }
 .cm-bismillah {
   font-family: 'Noto Serif Bengali', serif;
-  font-size: 8.9pt;
+  font-size: 8.6pt;
   font-weight: 600;
-  margin-bottom: 1.9mm;
+  text-align: center;
+  color: var(--soft);
+  margin-bottom: 2.4mm;
 }
-.cm-brand {
+.cm-headrow {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3.1mm;
-  color: var(--accent);
+  justify-content: space-between;
+  align-items: stretch;
+  gap: 6mm;
+  padding-bottom: 4mm;
+  border-bottom: 1.4pt solid var(--accent);
 }
-.cm-brand svg { width: 12.5mm; height: 12.5mm; flex: none; }
+.cm-brand { display: flex; align-items: center; gap: 3mm; color: var(--accent); }
+.cm-brand svg { width: 13mm; height: 13mm; flex: none; }
 .cm-brand h1 {
-  font-size: 22pt;
+  font-size: 20pt;
   font-weight: 800;
-  font-stretch: 125%;
+  font-stretch: 118%;
   line-height: 1;
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
-.cm-partner {
-  margin-top: 1.9mm;
-  font-size: 11.3pt;
-  font-weight: 700;
-  font-stretch: 112%;
-}
-.cm-addr { margin-top: 0.7mm; font-size: 9.5pt; color: var(--soft); }
+.cm-partner { margin-top: 1mm; font-size: 9.6pt; font-weight: 600; color: var(--ink); }
+.cm-addr { margin-top: 2.2mm; font-size: 9pt; color: var(--soft); max-width: 105mm; }
+.cm-addr + .cm-addr { margin-top: 0.4mm; }
 .cm-addr b { color: var(--ink); font-weight: 600; }
 
-.cm-title {
+.cm-doc {
+  flex: none;
+  width: 58mm;
   display: flex;
-  align-items: center;
-  gap: 4.2mm;
-  margin: 3.8mm 0 3.6mm;
-  color: var(--accent);
+  flex-direction: column;
+  border-radius: 2mm;
+  overflow: hidden;
+  border: 0.6pt solid var(--rule);
 }
-.cm-title::before, .cm-title::after {
-  content: '';
-  flex: 1;
-  height: 2.2pt;
-  border-top: 0.6pt solid var(--rule);
-  border-bottom: 0.4pt solid var(--rule);
-}
-.cm-title span {
-  font-size: 12.5pt;
+.cm-doc-title {
+  padding: 1.8mm 3mm;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 10.5pt;
   font-weight: 800;
-  font-stretch: 125%;
-  letter-spacing: 0.3em;
-  margin-right: -0.3em;
+  font-stretch: 118%;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
 }
+.cm-doc dl {
+  flex: 1;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 3mm;
+  row-gap: 0.8mm;
+  padding: 2.2mm 3mm;
+  background: var(--tint);
+  font-size: 9pt;
+}
+.cm-doc dt { color: var(--soft); }
+.cm-doc dd { text-align: right; font-weight: 600; white-space: nowrap; }
+.cm-doc dd.cm-strong { font-size: 10.5pt; font-weight: 800; color: var(--accent); }
 
 .cm-meta {
   display: grid;
-  grid-template-columns: 1fr max-content;
-  column-gap: 8.3mm;
-  margin-bottom: 3.6mm;
+  grid-template-columns: 1fr 58mm;
+  column-gap: 6mm;
+  margin: 4mm 0;
 }
+.cm-label {
+  display: block;
+  margin-bottom: 1mm;
+  font-size: 8pt;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.cm-cust-name { font-size: 12pt; font-weight: 700; line-height: 1.2; }
+.cm-cust-line { font-size: 9.4pt; color: var(--soft); overflow-wrap: anywhere; }
+.cm-cust-line b { color: var(--ink); font-weight: 600; }
 .cm-dl {
   display: grid;
   grid-template-columns: max-content 1fr;
-  column-gap: 2.4mm;
-  row-gap: 0.9mm;
+  column-gap: 3mm;
+  row-gap: 0.8mm;
   align-content: start;
+  font-size: 9.2pt;
 }
-.cm-dl dt {
-  display: flex;
-  justify-content: space-between;
-  gap: 3mm;
-  font-weight: 600;
-}
-.cm-dl dt::after { content: ':'; }
-.cm-dl dd { min-width: 0; overflow-wrap: anywhere; }
-.cm-dl dd.cm-strong { font-weight: 700; font-size: 11.3pt; line-height: 1.2; }
-.cm-dl dd.cm-nowrap { white-space: nowrap; overflow-wrap: normal; }
+.cm-dl dt { color: var(--soft); }
+.cm-dl dd { text-align: right; font-weight: 600; overflow-wrap: anywhere; }
 
-.cm-items { width: 100%; border-collapse: collapse; }
+.cm-items { width: 100%; border-collapse: separate; border-spacing: 0; }
 .cm-items th {
-  padding: 1.8mm 1.7mm;
-  border-top: 0.6pt solid var(--rule);
-  border-bottom: 0.6pt solid var(--rule);
-  font-size: 9.5pt;
+  padding: 2mm 1.8mm;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 8.8pt;
   font-weight: 700;
   text-align: left;
   white-space: nowrap;
 }
+.cm-items th:first-child { border-top-left-radius: 1.5mm; }
+.cm-items th:last-child { border-top-right-radius: 1.5mm; }
 .cm-items td {
-  padding: 2mm 1.7mm;
-  border-bottom: 0.4pt solid var(--rule);
+  padding: 2.1mm 1.8mm;
+  border-bottom: 0.5pt solid var(--rule);
   vertical-align: top;
 }
+.cm-items tbody tr:nth-child(even) td { background: #fafbfc; }
 .cm-items .cm-num { text-align: right; white-space: nowrap; }
 .cm-items .cm-mid { text-align: center; }
-.cm-items td.cm-brandcell { font-weight: 700; text-transform: uppercase; }
+.cm-items td.cm-mid { color: var(--soft); }
+.cm-items td.cm-brandcell { font-weight: 700; text-transform: uppercase; color: var(--accent); }
 .cm-items td.cm-amount { font-weight: 700; }
 .cm-desc { font-weight: 600; }
-.cm-sub { margin-top: 0.5mm; font-size: 8.9pt; color: var(--soft); }
+.cm-sub { margin-top: 0.5mm; font-size: 8.6pt; color: var(--soft); }
 
-.cm-sum { display: flex; justify-content: flex-end; margin-top: 1.7mm; }
-.cm-totals { width: 78.5mm; border-collapse: collapse; }
-.cm-totals td { padding: 0.9mm 1.7mm; }
-.cm-totals td:first-child { font-weight: 600; }
-.cm-totals td:last-child { text-align: right; white-space: nowrap; }
-.cm-totals tr.cm-key td {
-  padding-top: 1.3mm;
-  padding-bottom: 1.3mm;
-  color: var(--accent);
-  font-size: 11.9pt;
+.cm-sum {
+  display: grid;
+  grid-template-columns: 1fr 76mm;
+  gap: 6mm;
+  align-items: start;
+  margin-top: 3mm;
+}
+.cm-words {
+  padding: 2.4mm 3mm;
+  border-radius: 1.5mm;
+  background: var(--tint);
+  font-size: 9.4pt;
+  font-weight: 600;
+}
+.cm-words small { display: block; margin-bottom: 0.6mm; }
+.cm-totals { width: 100%; border-collapse: separate; border-spacing: 0; }
+.cm-totals td { padding: 1mm 2.4mm; }
+.cm-totals td:first-child { color: var(--soft); }
+.cm-totals td:last-child { text-align: right; white-space: nowrap; font-weight: 600; }
+.cm-totals tr.cm-grand td {
+  padding: 2.2mm 2.4mm;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 11.6pt;
   font-weight: 800;
 }
-.cm-totals tr.cm-key-first td { border-top: 0.6pt solid var(--rule); padding-top: 1.9mm; }
-.cm-totals tr.cm-key-last td { border-bottom: 0.6pt solid var(--rule); padding-bottom: 1.9mm; }
-.cm-totals tr.cm-split td { padding-top: 0; font-size: 8.9pt; font-weight: 400; color: var(--soft); }
-.cm-totals tr.cm-split td:first-child { padding-left: 4.8mm; }
+.cm-totals tr.cm-grand td:first-child { border-radius: 1.5mm 0 0 1.5mm; }
+.cm-totals tr.cm-grand td:last-child { border-radius: 0 1.5mm 1.5mm 0; }
+.cm-totals tr.cm-paid td { padding-top: 1.8mm; color: var(--ink); font-weight: 700; }
+.cm-totals tr.cm-due td { font-size: 11pt; font-weight: 800; color: #b42318; border-top: 0.6pt solid var(--rule); padding-top: 1.6mm; }
+.cm-totals tr.cm-clear td { font-weight: 700; color: #067647; border-top: 0.6pt solid var(--rule); padding-top: 1.6mm; }
+.cm-totals tr.cm-split td { padding-top: 0; font-size: 8.6pt; font-weight: 400; color: var(--soft); }
+.cm-totals tr.cm-split td:first-child { padding-left: 5mm; }
 
-.cm-words {
-  margin-top: 3.1mm;
-  font-size: 10.1pt;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-}
-
-.cm-block { margin-top: 3.8mm; break-inside: avoid; page-break-inside: avoid; }
+.cm-block { margin-top: 4mm; break-inside: avoid; page-break-inside: avoid; }
 .cm-block h2 {
   display: flex;
   justify-content: space-between;
   gap: 4.8mm;
-  padding-bottom: 0.9mm;
-  border-bottom: 0.6pt solid var(--rule);
-  font-size: 10.1pt;
+  padding-bottom: 1mm;
+  border-bottom: 1pt solid var(--accent);
+  font-size: 9.8pt;
   font-weight: 800;
+  color: var(--accent);
 }
-.cm-block h2 span { font-weight: 500; }
-.cm-mini { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+.cm-block h2 span { font-weight: 500; color: var(--soft); }
+.cm-mini { width: 100%; border-collapse: collapse; font-size: 9.2pt; }
 .cm-mini th, .cm-mini td {
-  padding: 1.1mm 1.7mm;
-  border-bottom: 0.4pt solid var(--rule);
+  padding: 1.1mm 1.8mm;
+  border-bottom: 0.5pt solid var(--rule);
   text-align: left;
 }
-.cm-mini th { font-weight: 700; }
+.cm-mini th { font-weight: 700; color: var(--soft); }
 .cm-mini .cm-num { text-align: right; white-space: nowrap; }
 .cm-mini tr.cm-strong-row td { font-weight: 800; }
 .cm-facts {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 2.4mm;
-  padding: 1.4mm 1.7mm;
-  border-bottom: 0.4pt solid var(--rule);
-  font-size: 9.5pt;
+  padding: 1.6mm 1.8mm;
+  background: var(--tint);
+  font-size: 9.2pt;
 }
-.cm-facts small { display: block; font-size: 8.3pt; color: var(--soft); }
+.cm-facts small { display: block; font-size: 8pt; color: var(--soft); }
 .cm-facts b { font-weight: 700; }
 
 /* Left blank for the shop's hand-applied PAID seal. */
-.cm-stamps {
-  flex: 1;
-  min-height: 34mm;
-  margin-bottom: 4mm;
-}
+.cm-stamps { flex: 1; min-height: 30mm; margin-bottom: 4mm; }
 
-.cm-nb { font-size: 9.5pt; font-weight: 700; }
+.cm-nb { font-size: 9pt; color: var(--soft); }
 .cm-sign {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
   gap: 11.9mm;
-  margin-top: 10.7mm;
+  margin-top: 12mm;
 }
-.cm-sign div { flex: 0 1 54.7mm; text-align: center; }
-.cm-sign small { display: block; margin-bottom: 0.9mm; font-size: 8.9pt; color: var(--soft); }
-.cm-sign span {
-  display: block;
-  padding-top: 1.4mm;
-  font-size: 9.5pt;
-  font-weight: 700;
-}
+.cm-sign div { flex: 0 1 54mm; text-align: center; border-top: 0.6pt solid var(--ink); }
+.cm-sign span { display: block; padding-top: 1.4mm; font-size: 9pt; font-weight: 700; }
 .cm-logos {
   display: flex;
   justify-content: center;
   align-items: center;
   gap: 16mm;
-  margin-top: 4.1mm;
+  margin-top: 5mm;
   padding-top: 3mm;
-  border-top: 0.4pt solid var(--rule);
+  border-top: 0.5pt solid var(--rule);
 }
-.cm-logos img { height: 12mm; width: auto; filter: grayscale(100%) contrast(140%); }
-.cm-color .cm-logos img { filter: none; }
-.cm-logos b { font-size: 16pt; font-weight: 800; letter-spacing: 0.08em; }
-.cm-printed { margin-top: 1.7mm; text-align: center; font-size: 7.7pt; color: var(--soft); }
+.cm-logos img { height: 11mm; width: auto; }
+.cm-logos b { font-size: 15pt; font-weight: 800; letter-spacing: 0.08em; }
+.cm-printed { margin-top: 1.6mm; text-align: center; font-size: 7.5pt; color: var(--soft); }
 
 @media print {
-  .cm-sheet { width: auto; min-height: 270mm; margin: 0; padding: 0; }
+  .cm-sheet { width: auto; min-height: 272mm; margin: 0; padding: 0; }
 }
 `;
 
@@ -293,7 +313,6 @@ const CASH_MEMO_CSS = `
 export function buildCashMemo(
   invoice: SaleInvoice,
   settings?: Settings,
-  mode: 'bw' | 'color' = 'bw',
   installmentPlan?: InstallmentPlan,
   wholesale?: WholesaleBalance
 ): { css: string; html: string } {
@@ -432,29 +451,36 @@ export function buildCashMemo(
   const now = new Date();
 
   const html = `
-<div class="cm${mode === 'color' ? ' cm-color' : ''}">
+<div class="cm${isElectronics ? '' : ' cm-ent'}">
   <header class="cm-head">
     <p class="cm-bismillah">বিসমিল্লাহির রাহমানির রাহিম</p>
-    <div class="cm-brand">${EMBLEM_SVG}<h1>${brandTitle}</h1></div>
-    <p class="cm-partner">${esc(partnerTitle)}</p>
-    <p class="cm-addr">${esc(brandAddress)}</p>
-    <p class="cm-addr">Contact: <b>${esc(brandPhone)}</b></p>
+    <div class="cm-headrow">
+      <div>
+        <div class="cm-brand">${EMBLEM_SVG}<div><h1>${brandTitle}</h1><p class="cm-partner">${esc(partnerTitle)}</p></div></div>
+        <p class="cm-addr">${esc(brandAddress)}</p>
+        <p class="cm-addr">Contact: <b>${esc(brandPhone)}</b></p>
+      </div>
+      <div class="cm-doc">
+        <div class="cm-doc-title">${title}</div>
+        <dl>
+          <dt>Invoice no.</dt><dd class="cm-strong">${esc(invoice.id)}</dd>
+          <dt>Date</dt><dd>${formatDate(invoice.createdAt)}</dd>
+          ${time ? `<dt>Time</dt><dd>${time}</dd>` : ''}
+        </dl>
+      </div>
+    </div>
   </header>
 
-  <div class="cm-title"><span>${title}</span></div>
-
   <section class="cm-meta">
+    <div>
+      <span class="cm-label">Bill to</span>
+      <p class="cm-cust-name">${esc(invoice.customerName)}</p>
+      <p class="cm-cust-line">${esc(invoice.customerAddress || 'Showroom counter purchase')}</p>
+      <p class="cm-cust-line">Mobile: <b>${esc(invoice.customerPhone)}</b></p>
+    </div>
     <dl class="cm-dl">
-      <dt>Name</dt><dd class="cm-strong">${esc(invoice.customerName)}</dd>
-      <dt>Address</dt><dd>${esc(invoice.customerAddress || 'Showroom Counter Purchase')}</dd>
-      <dt>Mobile</dt><dd>${esc(invoice.customerPhone)}</dd>
-    </dl>
-    <dl class="cm-dl">
-      <dt>Invoice No.</dt><dd class="cm-strong cm-nowrap">${esc(invoice.id)}</dd>
-      <dt>Date</dt><dd>${formatDate(invoice.createdAt)}</dd>
-      ${time ? `<dt>Entry Time</dt><dd>${time}</dd>` : ''}
-      <dt>Prepared By</dt><dd>${esc(invoice.createdByStaffName || 'Authorized Staff')}</dd>
-      ${invoice.srName ? `<dt>SR</dt><dd class="cm-strong">${esc(invoice.srName)}</dd>` : ''}
+      <dt>Prepared by</dt><dd>${esc(invoice.createdByStaffName || 'Authorized staff')}</dd>
+      ${invoice.srName ? `<dt>SR</dt><dd>${esc(invoice.srName)}</dd>` : ''}
       ${
         invoice.isDraft
           ? ''
@@ -480,20 +506,23 @@ export function buildCashMemo(
   </table>
 
   <section class="cm-sum">
+    <p class="cm-words"><small class="cm-label">In words</small>${esc(numberToWordsBDT(invoice.grandTotal))}</p>
     <table class="cm-totals">
       <tbody>
-        <tr><td>Total Amount</td><td>${money(invoice.subtotal)}</td></tr>
-        ${invoice.discountTotal > 0 ? `<tr><td>Less Discount</td><td>${money(invoice.discountTotal)}</td></tr>` : ''}
-        ${installationTotal > 0 ? `<tr><td>Add Installation</td><td>${money(installationTotal)}</td></tr>` : ''}
-        <tr class="cm-key cm-key-first"><td>Net Payable Amount</td><td>${money(invoice.grandTotal)}</td></tr>
-        <tr class="cm-key"><td>Paid Amount</td><td>${money(invoice.isDraft ? 0 : invoice.paidAmount)}</td></tr>
+        <tr><td>Subtotal</td><td>${money(invoice.subtotal)}</td></tr>
+        ${invoice.discountTotal > 0 ? `<tr><td>Discount</td><td>&minus;${money(invoice.discountTotal)}</td></tr>` : ''}
+        ${installationTotal > 0 ? `<tr><td>Installation</td><td>${money(installationTotal)}</td></tr>` : ''}
+        <tr class="cm-grand"><td>Net payable</td><td>Tk ${money(invoice.grandTotal)}</td></tr>
+        <tr class="cm-paid"><td>Paid</td><td>${money(invoice.isDraft ? 0 : invoice.paidAmount)}</td></tr>
         ${splitRows}
-        <tr class="cm-key cm-key-last"><td>Balance</td><td>${money(balance)}</td></tr>
+        ${
+          balance > 0
+            ? `<tr class="cm-due"><td>Balance due</td><td>${money(balance)}</td></tr>`
+            : `<tr class="cm-clear"><td>Fully paid</td><td>0.00</td></tr>`
+        }
       </tbody>
     </table>
   </section>
-
-  <p class="cm-words">Taka: ${esc(numberToWordsBDT(invoice.grandTotal).replace(/ Taka( and| Only)/, '$1'))}</p>
 
   ${wholesaleHtml}
   ${scheduleHtml}
@@ -503,8 +532,8 @@ export function buildCashMemo(
   <footer class="cm-foot">
     <p class="cm-nb">Goods once sold are not returnable or exchangeable.</p>
     <div class="cm-sign">
-      <div><span>Customer Signature</span></div>
-      <div><span>${brandTitle}</span></div>
+      <div><span>Customer signature</span></div>
+      <div><span>For ${brandTitle}</span></div>
     </div>
     <div class="cm-logos">${logos}</div>
     <p class="cm-printed">Printed ${formatDate(now)} ${clock(now)}</p>
@@ -517,12 +546,11 @@ export function buildCashMemo(
 function cashMemoDocument(
   invoice: SaleInvoice,
   settings: Settings | undefined,
-  mode: 'bw' | 'color',
   installmentPlan: InstallmentPlan | undefined,
   wholesale: WholesaleBalance | undefined,
   autoPrint: boolean
 ): string {
-  const memo = buildCashMemo(invoice, settings, mode, installmentPlan, wholesale);
+  const memo = buildCashMemo(invoice, settings, installmentPlan, wholesale);
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -583,13 +611,12 @@ function cashMemoDocument(
 export function exportCustomerInvoicePDF(
   invoice: SaleInvoice,
   settings?: Settings,
-  mode: 'bw' | 'color' = 'bw',
   installmentPlan?: InstallmentPlan,
   wholesale?: WholesaleBalance
 ) {
   const win = window.open('', '_blank');
   if (win) {
-    win.document.write(cashMemoDocument(invoice, settings, mode, installmentPlan, wholesale, true));
+    win.document.write(cashMemoDocument(invoice, settings, installmentPlan, wholesale, true));
     win.document.close();
   } else {
     alert('Pop-up blocked! Please allow pop-ups for this site to print/export PDF.');
@@ -600,7 +627,6 @@ export function exportCustomerInvoicePDF(
 export function printCashMemo(
   invoice: SaleInvoice,
   settings?: Settings,
-  mode: 'bw' | 'color' = 'bw',
   installmentPlan?: InstallmentPlan,
   wholesale?: WholesaleBalance
 ) {
@@ -620,6 +646,6 @@ export function printCashMemo(
     if (fonts && fonts.ready) fonts.ready.then(() => setTimeout(go, 150), go);
     else go();
   };
-  frame.srcdoc = cashMemoDocument(invoice, settings, mode, installmentPlan, wholesale, false);
+  frame.srcdoc = cashMemoDocument(invoice, settings, installmentPlan, wholesale, false);
   document.body.appendChild(frame);
 }

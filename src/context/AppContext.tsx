@@ -156,6 +156,18 @@ interface AppContextType {
   // Inventory Control: Stock Adjustments, Damage Control, Returns
   stockAdjustments: StockAdjustment[];
   addStockAdjustment: (adj: Omit<StockAdjustment, 'id' | 'createdAt' | 'performedBy'>) => void;
+  /** Edit a logged stock adjustment; the product's stock moves by the difference. */
+  updateStockAdjustment: (
+    id: string,
+    patch: Partial<Pick<StockAdjustment, 'adjustmentType' | 'quantity' | 'reason' | 'notes' | 'orderNo'>>
+  ) => void;
+  /** Edit one received line of a supplier delivery; stock, order total and supplier balance follow. */
+  updatePurchaseLine: (
+    poId: string,
+    lineIndex: number,
+    patch: { quantity?: number; costPrice?: number },
+    poPatch?: { orderNo?: string; createdAt?: string }
+  ) => void;
 
   damageLogs: DamageLog[];
   addDamageLog: (damage: Omit<DamageLog, 'id' | 'createdAt' | 'reportedBy'>) => void;
@@ -1046,6 +1058,73 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast(`Stock adjusted for "${adj.productName}" (${adj.adjustmentType === 'increase' ? '+' : '-'}${adj.quantity}).`);
   };
 
+  const signedQty = (a: Pick<StockAdjustment, 'adjustmentType' | 'quantity'>) =>
+    a.adjustmentType === 'increase' ? a.quantity : -a.quantity;
+
+  const updateStockAdjustment: AppContextType['updateStockAdjustment'] = (id, patch) => {
+    const existing = stockAdjustments.find((a) => a.id === id);
+    if (!existing) return;
+    const quantity = patch.quantity !== undefined ? Math.max(0, Math.round(patch.quantity)) : existing.quantity;
+    const next: StockAdjustment = {
+      ...existing,
+      ...patch,
+      quantity,
+      orderNo: patch.orderNo !== undefined ? patch.orderNo.trim() || undefined : existing.orderNo,
+      notes: [existing.notes, `Edited by ${currentUser.name} on ${new Date().toISOString().slice(0, 10)}`]
+        .filter(Boolean)
+        .join(' · ')
+    };
+    const delta = signedQty(next) - signedQty(existing);
+    if (delta !== 0) {
+      setProducts((prev) =>
+        prev.map((p) => (p.id === existing.productId ? { ...p, stockQty: Math.max(0, p.stockQty + delta) } : p))
+      );
+    }
+    setStockAdjustments((prev) => prev.map((a) => (a.id === id ? next : a)));
+    showToast(`Stock entry updated for "${existing.productName}"${delta ? ` (${delta > 0 ? '+' : ''}${delta} in stock)` : ''}.`);
+  };
+
+  const updatePurchaseLine: AppContextType['updatePurchaseLine'] = (poId, lineIndex, patch, poPatch) => {
+    const po = purchaseOrders.find((p) => p.id === poId);
+    const line = po?.items[lineIndex];
+    if (!po || !line) return;
+    const quantity = patch.quantity !== undefined ? Math.max(0, Math.round(patch.quantity)) : line.quantity;
+    const costPrice = patch.costPrice !== undefined ? Math.max(0, patch.costPrice) : line.costPrice;
+    const items = po.items.map((it, i) =>
+      i === lineIndex ? { ...it, quantity, costPrice, totalCost: quantity * costPrice } : it
+    );
+    const totalCost = items.reduce((t, it) => t + it.totalCost, 0);
+    const oldDue = Math.max(0, po.totalCost - po.paidAmount);
+    const newDue = Math.max(0, totalCost - po.paidAmount);
+    const qtyDelta = quantity - line.quantity;
+
+    if (qtyDelta !== 0) {
+      setProducts((prev) =>
+        prev.map((p) => (p.id === line.productId ? { ...p, stockQty: Math.max(0, p.stockQty + qtyDelta) } : p))
+      );
+    }
+    if (newDue !== oldDue) {
+      setSuppliers((prev) =>
+        prev.map((s) => (s.id === po.supplierId ? { ...s, balance: s.balance + (newDue - oldDue) } : s))
+      );
+    }
+    setPurchaseOrders((prev) =>
+      prev.map((p) =>
+        p.id === poId
+          ? {
+              ...p,
+              ...(poPatch?.orderNo !== undefined && poPatch.orderNo.trim() ? { orderNo: poPatch.orderNo.trim() } : {}),
+              ...(poPatch?.createdAt ? { createdAt: poPatch.createdAt } : {}),
+              items,
+              totalCost,
+              paymentStatus: newDue === 0 ? 'paid' : p.paidAmount > 0 ? 'partial' : 'due'
+            }
+          : p
+      )
+    );
+    showToast(`Delivery ${po.orderNo || po.id} updated for "${line.productName}".`);
+  };
+
   // Handler: Damage Control Log
   const addDamageLog = (dmg: Omit<DamageLog, 'id' | 'createdAt' | 'reportedBy'>) => {
     const newDamage: DamageLog = {
@@ -1219,6 +1298,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (newProd.brand) addBrand(newProd.brand);
     if (newProd.category) addCategory(newProd.category);
     setProducts((prev) => [newProd, ...prev]);
+    if ((newProd.stockQty || 0) > 0) {
+      setStockAdjustments((prev) => [
+        {
+          id: uniqueId('ADJ'),
+          business: newProd.business,
+          productId: newProd.id,
+          productName: newProd.name,
+          sku: newProd.sku,
+          brand: newProd.brand,
+          category: newProd.category,
+          adjustmentType: 'increase',
+          quantity: newProd.stockQty,
+          reason: 'Opening stock',
+          performedBy: currentUser.name,
+          createdAt: new Date().toISOString()
+        },
+        ...prev
+      ]);
+    }
     showToast(`Product "${newProd.name}" added to inventory under ${newProd.business === 'amanot_electronics' ? 'Amanot Electronics' : 'Amanot Enterprise'}`);
   };
 
@@ -2979,6 +3077,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addCrmLeadSource,
         stockAdjustments,
         addStockAdjustment,
+        updateStockAdjustment,
+        updatePurchaseLine,
         damageLogs,
         addDamageLog,
         supplierReturns,

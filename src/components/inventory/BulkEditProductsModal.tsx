@@ -1,20 +1,23 @@
 import React, { useState } from 'react';
 import { Product, BusinessType } from '../../types';
 import { useApp } from '../../context/AppContext';
-import {
-  X,
-  Edit3,
-  DollarSign,
-  Tag,
-  Building2,
-  PackageCheck,
-  ShieldCheck,
-  Wrench,
-  Globe,
-  Trash2,
-  CheckCircle2,
-  AlertCircle
-} from 'lucide-react';
+import { X, Trash2, AlertCircle } from 'lucide-react';
+
+const Row: React.FC<{ label: string; hint?: string; children: React.ReactNode }> = ({ label, hint, children }) => (
+  <div className="grid grid-cols-1 sm:grid-cols-[180px_minmax(0,1fr)] gap-x-4 gap-y-1.5 py-3 border-t border-[#E6E7EA] first:border-t-0">
+    <div>
+      <p className="text-[13px] font-medium text-[#16181D]">{label}</p>
+      {hint && <p className="text-[12px] text-[#6B7280] mt-0.5">{hint}</p>}
+    </div>
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-start">{children}</div>
+  </div>
+);
+const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
+  <section>
+    <h3 className="text-[12.5px] font-semibold text-[#6B7280] mb-1">{title}</h3>
+    <div className="rounded-xl border border-[#E6E7EA] px-4">{children}</div>
+  </section>
+);
 
 interface BulkEditProductsModalProps {
   isOpen: boolean;
@@ -64,6 +67,7 @@ export const BulkEditProductsModal: React.FC<BulkEditProductsModalProps> = ({
   const [updateFeaturedMode, setUpdateFeaturedMode] = useState<'keep' | 'enable' | 'disable'>('keep');
 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [formError, setFormError] = useState('');
 
   if (!isOpen) return null;
 
@@ -108,11 +112,35 @@ export const BulkEditProductsModal: React.FC<BulkEditProductsModalProps> = ({
 
   const impact = previewImpact();
 
+  // Plain-language list of what Apply will do (shown in the footer)
+  const tk = (n: number) => `৳${Math.round(n).toLocaleString()}`;
+  const priceText = (mode: string, v: number) =>
+    mode === 'percent_mrp' ? `retail price less ${v}%` : mode === 'fixed_value' ? tk(v) : `${v >= 0 ? '+' : ''}${v}%`;
+  const pending: string[] = [
+    updateRetailPriceMode !== 'none' ? `Retail price ${priceText(updateRetailPriceMode, retailPriceValue)}` : '',
+    updateCostPriceMode !== 'none' ? `Cost price ${priceText(updateCostPriceMode, costPriceValue)}` : '',
+    updateWholesalePriceMode !== 'none' ? `Wholesale price ${priceText(updateWholesalePriceMode, wholesalePriceValue)}` : '',
+    updateBusiness !== 'keep' ? `Business: ${updateBusiness === 'amanot_electronics' ? 'Amanot Electronics' : 'Amanot Enterprise'}` : '',
+    updateBrand !== 'keep' ? `Brand: ${updateBrand}` : '',
+    updateCategory !== 'keep' ? `Category: ${updateCategory}` : '',
+    updateStockMode !== 'none'
+      ? `Stock ${updateStockMode === 'set_exact' ? `set to ${stockValue}` : updateStockMode === 'add_stock' ? `+${stockValue}` : `−${stockValue}`}`
+      : '',
+    shouldUpdateInstallCharge && updateInstallCharge !== '' ? `Installation fee ${tk(Number(updateInstallCharge))}` : '',
+    shouldUpdateExtraPipingFee && updateExtraPipingFee !== '' ? `Extra piping ${tk(Number(updateExtraPipingFee))}/ft` : '',
+    shouldUpdateWarranty && updateWarranty.trim() ? `Warranty: ${updateWarranty.trim()}` : '',
+    updateFeaturedMode !== 'keep' ? (updateFeaturedMode === 'enable' ? 'Show on website' : 'Hide from website') : ''
+  ].filter(Boolean);
+
   const handleApplyBulkEdits = (e: React.FormEvent) => {
     e.preventDefault();
 
     if (impact.stockChanged > 0 && !stockOrderNo.trim()) {
-      window.alert('Enter the order no. this stock change belongs to.');
+      setFormError('Enter the order no. this stock change belongs to.');
+      return;
+    }
+    if (pending.length === 0) {
+      setFormError('Choose at least one change to apply.');
       return;
     }
 
@@ -213,438 +241,230 @@ export const BulkEditProductsModal: React.FC<BulkEditProductsModalProps> = ({
     onClearSelection();
   };
 
+  const field =
+    'w-full h-9 px-3 rounded-lg border border-[#E6E7EA] bg-white text-[13px] text-[#16181D] focus:outline-none focus:ring-2 focus:ring-[#4F53C8]/30';
+  const names = selectedProducts.map((p) => p.name);
+
   return (
-    <div className="modal-overlay fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200 my-8">
-        
+    <div
+      className="modal-overlay fixed inset-0 z-50 bg-[#0B0D12]/50 flex items-center justify-center p-2 sm:p-4"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div role="dialog" aria-modal="true" aria-label="Edit selected products" className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[calc(94*var(--zvh))] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-900 p-6 text-white flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-amber-500/20 text-amber-400 rounded-2xl border border-amber-500/30">
-              <Edit3 className="w-6 h-6" />
-            </div>
-            <div>
-              <h2 className="text-xl font-extrabold tracking-tight">Bulk Edit Products</h2>
-              <p className="text-xs text-slate-300 font-medium">
-                Modifying <span className="text-amber-400 font-bold">{selectedProducts.length}</span> selected items simultaneously across all routes
-              </p>
-            </div>
+        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[#E6E7EA]">
+          <div className="min-w-0">
+            <h2 className="text-[16px] font-semibold tracking-tight text-[#16181D]">
+              Edit {selectedProducts.length} product{selectedProducts.length === 1 ? '' : 's'}
+            </h2>
+            <p className="text-[12.5px] text-[#6B7280] mt-0.5 truncate" title={names.join(', ')}>
+              {names.slice(0, 3).join(', ')}
+              {names.length > 3 ? ` and ${names.length - 3} more` : ''}
+            </p>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 text-slate-400 hover:text-white hover:bg-white/10 rounded-xl transition"
-          >
+          <button type="button" onClick={onClose} aria-label="Close" className="w-9 h-9 inline-flex items-center justify-center rounded-lg text-[#6B7280] hover:bg-[#F6F7F9] shrink-0">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Selected Products Preview Bar */}
-        <div className="bg-amber-50 border-b border-amber-200 px-6 py-3 flex items-center justify-between text-xs font-bold text-amber-900">
-          <div className="flex items-center gap-2 overflow-hidden">
-            <PackageCheck className="w-4 h-4 text-amber-700 shrink-0" />
-            <span className="truncate">
-              Selected: {selectedProducts.map((p) => p.sku || p.name).slice(0, 3).join(', ')}
-              {selectedProducts.length > 3 && ` + ${selectedProducts.length - 3} more`}
-            </span>
-          </div>
-          <button
-            onClick={onClearSelection}
-            className="text-[11px] underline text-amber-800 hover:text-amber-950 shrink-0"
-          >
-            Deselect All
-          </button>
-        </div>
+        <form onSubmit={handleApplyBulkEdits} className="flex-1 min-h-0 flex flex-col">
+          <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+            <p className="text-[12.5px] text-[#6B7280]">Only the fields you change are updated. Everything else stays as it is.</p>
 
-        {/* Form Body */}
-        <form onSubmit={handleApplyBulkEdits} className="p-6 space-y-6 max-h-[calc(70*var(--zvh))] overflow-y-auto">
-
-          {/* SECTION 1: PRICE CALCULATIONS */}
-          <div className="space-y-4 bg-slate-50 p-4 rounded-2xl border border-slate-200">
-            <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-              <DollarSign className="w-4 h-4 text-emerald-600" />
-              Bulk Pricing Adjustments (Cost, Retail, Wholesale)
-            </h3>
-
-            {/* Cost Price Rule */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white p-3 rounded-xl border border-slate-200">
-              <div>
-                <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                  Cost Purchase Price Adjustment
-                </label>
-                <select
-                  value={updateCostPriceMode}
-                  onChange={(e) => setUpdateCostPriceMode(e.target.value as any)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800"
-                >
-                  <option value="none">Do Not Change Cost Price</option>
-                  <option value="percent_mrp">Set Cost = Retail MRP minus X% (e.g., -10%)</option>
-                  <option value="fixed_value">Set Fixed Cost Price BDT</option>
-                  <option value="adjust_percent">Increase/Decrease Cost Price by X%</option>
+            <Section title="Prices">
+              <Row label="Retail price">
+                <select aria-label="Retail price" value={updateRetailPriceMode} onChange={(e) => setUpdateRetailPriceMode(e.target.value as any)} className={field}>
+                  <option value="none">No change</option>
+                  <option value="fixed_value">Set to an amount</option>
+                  <option value="adjust_percent">Raise or lower by %</option>
                 </select>
-              </div>
-
-              {updateCostPriceMode !== 'none' && (
-                <div>
-                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                    {updateCostPriceMode === 'percent_mrp' ? 'Discount % from Retail MRP' : updateCostPriceMode === 'fixed_value' ? 'Fixed Cost Price (BDT)' : 'Percentage Change (%)'}
-                  </label>
-                  <input
-                    type="number"
-                    value={costPriceValue}
-                    onChange={(e) => setCostPriceValue(Number(e.target.value))}
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold font-mono text-emerald-700 focus:ring-2 focus:ring-emerald-500"
-                    placeholder="e.g., 10"
-                  />
-                  {updateCostPriceMode === 'percent_mrp' && (
-                    <p className="text-[10px] text-slate-500 mt-1 font-medium">
-                      Applies purchase cost = MRP - {costPriceValue}% on selected items.
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Wholesale Price Rule */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white p-3 rounded-xl border border-slate-200">
-              <div>
-                <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                  Wholesale Price Adjustment
-                </label>
-                <select
-                  value={updateWholesalePriceMode}
-                  onChange={(e) => setUpdateWholesalePriceMode(e.target.value as any)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800"
-                >
-                  <option value="none">Do Not Change Wholesale Price</option>
-                  <option value="percent_mrp">Set Wholesale = Retail MRP minus X% (e.g., -2%)</option>
-                  <option value="fixed_value">Set Fixed Wholesale Price BDT</option>
-                  <option value="adjust_percent">Increase/Decrease Wholesale Price by X%</option>
+                {updateRetailPriceMode !== 'none' && (
+                  <input type="number" aria-label="Retail price value" value={retailPriceValue === 0 ? '' : retailPriceValue} onChange={(e) => setRetailPriceValue(Number(e.target.value))} placeholder={updateRetailPriceMode === 'fixed_value' ? 'Amount in ৳' : '% (use − to lower)'} className={field} />
+                )}
+              </Row>
+              <Row label="Cost price">
+                <select aria-label="Cost price" value={updateCostPriceMode} onChange={(e) => setUpdateCostPriceMode(e.target.value as any)} className={field}>
+                  <option value="none">No change</option>
+                  <option value="percent_mrp">Retail price less %</option>
+                  <option value="fixed_value">Set to an amount</option>
+                  <option value="adjust_percent">Raise or lower by %</option>
                 </select>
-              </div>
-
-              {updateWholesalePriceMode !== 'none' && (
-                <div>
-                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                    {updateWholesalePriceMode === 'percent_mrp' ? 'Discount % from Retail MRP' : updateWholesalePriceMode === 'fixed_value' ? 'Fixed Wholesale Price (BDT)' : 'Percentage Change (%)'}
-                  </label>
-                  <input
-                    type="number"
-                    value={wholesalePriceValue}
-                    onChange={(e) => setWholesalePriceValue(Number(e.target.value))}
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold font-mono text-indigo-700 focus:ring-2 focus:ring-indigo-500"
-                    placeholder="e.g., 2"
-                  />
-                  {updateWholesalePriceMode === 'percent_mrp' && (
-                    <p className="text-[10px] text-slate-500 mt-1 font-medium">
-                      Applies wholesale price = MRP - {wholesalePriceValue}% on selected items.
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Retail Price Rule */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white p-3 rounded-xl border border-slate-200">
-              <div>
-                <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                  Retail Price (MRP) Adjustment
-                </label>
-                <select
-                  value={updateRetailPriceMode}
-                  onChange={(e) => setUpdateRetailPriceMode(e.target.value as any)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800"
-                >
-                  <option value="none">Do Not Change Retail Price</option>
-                  <option value="fixed_value">Set Fixed Retail Price BDT</option>
-                  <option value="adjust_percent">Increase/Decrease Retail Price by X%</option>
+                {updateCostPriceMode !== 'none' && (
+                  <input type="number" aria-label="Cost price value" value={costPriceValue === 0 ? '' : costPriceValue} onChange={(e) => setCostPriceValue(Number(e.target.value))} placeholder={updateCostPriceMode === 'fixed_value' ? 'Amount in ৳' : '%'} className={field} />
+                )}
+              </Row>
+              <Row label="Wholesale price">
+                <select aria-label="Wholesale price" value={updateWholesalePriceMode} onChange={(e) => setUpdateWholesalePriceMode(e.target.value as any)} className={field}>
+                  <option value="none">No change</option>
+                  <option value="percent_mrp">Retail price less %</option>
+                  <option value="fixed_value">Set to an amount</option>
+                  <option value="adjust_percent">Raise or lower by %</option>
                 </select>
-              </div>
+                {updateWholesalePriceMode !== 'none' && (
+                  <input type="number" aria-label="Wholesale price value" value={wholesalePriceValue === 0 ? '' : wholesalePriceValue} onChange={(e) => setWholesalePriceValue(Number(e.target.value))} placeholder={updateWholesalePriceMode === 'fixed_value' ? 'Amount in ৳' : '%'} className={field} />
+                )}
+              </Row>
+            </Section>
 
-              {updateRetailPriceMode !== 'none' && (
-                <div>
-                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                    {updateRetailPriceMode === 'fixed_value' ? 'Fixed Retail MRP (BDT)' : 'Percentage Change (%)'}
-                  </label>
-                  <input
-                    type="number"
-                    value={retailPriceValue}
-                    onChange={(e) => setRetailPriceValue(Number(e.target.value))}
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold font-mono text-slate-900 focus:ring-2 focus:ring-blue-500"
-                    placeholder="e.g., 50000"
-                  />
-                </div>
-              )}
-            </div>
-
-          </div>
-
-          {/* SECTION 2: CATEGORY, BRAND, BUSINESS */}
-          <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
-            <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-              <Building2 className="w-4 h-4 text-blue-600" />
-              Brand, Category & Business Scope
-            </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="text-[11px] font-bold text-slate-700 block mb-1">Business Unit</label>
-                <select
-                  value={updateBusiness}
-                  onChange={(e) => setUpdateBusiness(e.target.value)}
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800"
-                >
-                  <option value="keep">Keep Existing Business</option>
+            <Section title="Details">
+              <Row label="Business">
+                <select aria-label="Business" value={updateBusiness} onChange={(e) => setUpdateBusiness(e.target.value)} className={field}>
+                  <option value="keep">No change</option>
                   <option value="amanot_electronics">Amanot Electronics</option>
                   <option value="amanot_enterprise">Amanot Enterprise</option>
                 </select>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-slate-700 block mb-1">Brand Name</label>
-                <select
-                  value={updateBrand}
-                  onChange={(e) => setUpdateBrand(e.target.value)}
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800"
-                >
-                  <option value="keep">Keep Existing Brand</option>
+              </Row>
+              <Row label="Brand">
+                <select aria-label="Brand" value={updateBrand} onChange={(e) => setUpdateBrand(e.target.value)} className={field}>
+                  <option value="keep">No change</option>
                   {brands.map((b) => (
                     <option key={b} value={b}>{b}</option>
                   ))}
                 </select>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-slate-700 block mb-1">Category</label>
-                <select
-                  value={updateCategory}
-                  onChange={(e) => setUpdateCategory(e.target.value)}
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800"
-                >
-                  <option value="keep">Keep Existing Category</option>
+              </Row>
+              <Row label="Category">
+                <select aria-label="Category" value={updateCategory} onChange={(e) => setUpdateCategory(e.target.value)} className={field}>
+                  <option value="keep">No change</option>
                   {categories.map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
-              </div>
-            </div>
-          </div>
+              </Row>
+            </Section>
 
-          {/* SECTION 3: STOCK & SERVICE FEES */}
-          <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
-            <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-              <Wrench className="w-4 h-4 text-indigo-600" />
-              Stock & AC Installation Charges
-            </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* Stock adjustment */}
-              <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
-                <label className="text-[11px] font-bold text-slate-700 block">Stock Quantity Action</label>
-                <select
-                  value={updateStockMode}
-                  onChange={(e) => setUpdateStockMode(e.target.value as any)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800"
-                >
-                  <option value="none">Do Not Change Stock Qty</option>
-                  <option value="set_exact">Set Exact Stock Quantity</option>
-                  <option value="add_stock">Add Stock (+)</option>
-                  <option value="subtract_stock">Deduct Stock (-)</option>
+            <Section title="Stock">
+              <Row label="Stock quantity" hint={updateStockMode !== 'none' ? 'Logged in Stock history under the order no.' : undefined}>
+                <select aria-label="Stock quantity" value={updateStockMode} onChange={(e) => setUpdateStockMode(e.target.value as any)} className={field}>
+                  <option value="none">No change</option>
+                  <option value="set_exact">Set to</option>
+                  <option value="add_stock">Add</option>
+                  <option value="subtract_stock">Take away</option>
                 </select>
-
+                {updateStockMode !== 'none' && (
+                  <input type="number" min={0} aria-label="Stock amount" value={stockValue === 0 ? '' : stockValue} onChange={(e) => setStockValue(Number(e.target.value))} placeholder="Units" className={field} />
+                )}
                 {updateStockMode !== 'none' && (
                   <input
-                    type="number"
-                    value={stockValue}
-                    onChange={(e) => setStockValue(Number(e.target.value))}
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold font-mono text-slate-900"
-                    placeholder="Quantity"
-                  />
-                )}
-                {updateStockMode !== 'none' && (
-                  <div>
-                    <label htmlFor="bulk-order-no" className="text-[11px] font-bold text-slate-700 block mb-1">
-                      Order no. <span className="text-rose-600">*</span>
-                    </label>
-                    <input
-                      id="bulk-order-no"
-                      type="text"
-                      required
-                      value={stockOrderNo}
-                      onChange={(e) => setStockOrderNo(e.target.value)}
-                      placeholder="Supplier order / challan no."
-                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-900"
-                    />
-                    <p className="text-[10px] text-slate-500 mt-1">Every stock change is filed under an order no.</p>
-                  </div>
-                )}
-              </div>
-
-              {/* Installation Charges */}
-              <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-slate-700">Installation Fee (BDT)</label>
-                  <input
-                    type="checkbox"
-                    checked={shouldUpdateInstallCharge}
-                    onChange={(e) => setShouldUpdateInstallCharge(e.target.checked)}
-                    className="w-3.5 h-3.5 text-blue-600 rounded-xs"
-                  />
-                </div>
-                {shouldUpdateInstallCharge && (
-                  <input
-                    type="number"
-                    value={updateInstallCharge}
-                    onChange={(e) => setUpdateInstallCharge(e.target.value === '' ? '' : Number(e.target.value))}
-                    placeholder="e.g. 3000, 3500, 4500"
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold font-mono text-slate-900"
-                  />
-                )}
-
-                <div className="flex items-center justify-between pt-1">
-                  <label className="text-[11px] font-bold text-slate-700">Extra Piping / Ft Fee (BDT)</label>
-                  <input
-                    type="checkbox"
-                    checked={shouldUpdateExtraPipingFee}
-                    onChange={(e) => setShouldUpdateExtraPipingFee(e.target.checked)}
-                    className="w-3.5 h-3.5 text-blue-600 rounded-xs"
-                  />
-                </div>
-                {shouldUpdateExtraPipingFee && (
-                  <input
-                    type="number"
-                    value={updateExtraPipingFee}
-                    onChange={(e) => setUpdateExtraPipingFee(e.target.value === '' ? '' : Number(e.target.value))}
-                    placeholder="e.g. 550, 630, 675"
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold font-mono text-slate-900"
-                  />
-                )}
-              </div>
-            </div>
-
-            {/* Warranty & Storefront visibility */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-              <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-1">
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-bold text-slate-700">Warranty Term</label>
-                  <input
-                    type="checkbox"
-                    checked={shouldUpdateWarranty}
-                    onChange={(e) => setShouldUpdateWarranty(e.target.checked)}
-                    className="w-3.5 h-3.5 text-blue-600 rounded-xs"
-                  />
-                </div>
-                {shouldUpdateWarranty && (
-                  <input
+                    id="bulk-order-no"
                     type="text"
-                    value={updateWarranty}
-                    onChange={(e) => setUpdateWarranty(e.target.value)}
-                    placeholder="e.g., 10 Years Compressor, 1 Year Spare Parts"
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-900"
+                    required
+                    aria-label="Order no."
+                    value={stockOrderNo}
+                    onChange={(e) => {
+                      setStockOrderNo(e.target.value);
+                      setFormError('');
+                    }}
+                    placeholder="Order / challan no. (required)"
+                    className={`${field} sm:col-span-2`}
                   />
                 )}
-              </div>
+              </Row>
+            </Section>
 
-              <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-1">
-                <label className="text-[11px] font-bold text-slate-700 block">Website Storefront Visibility</label>
-                <select
-                  value={updateFeaturedMode}
-                  onChange={(e) => setUpdateFeaturedMode(e.target.value as any)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800"
-                >
-                  <option value="keep">Keep Current Website Status</option>
-                  <option value="enable">Show & Feature on Storefront Website</option>
-                  <option value="disable">Hide from Storefront Website</option>
+            <Section title="Service and website">
+              <Row label="Installation fee">
+                <label className="inline-flex items-center gap-2 h-9 text-[13px] text-[#3B4049]">
+                  <input type="checkbox" checked={shouldUpdateInstallCharge} onChange={(e) => setShouldUpdateInstallCharge(e.target.checked)} className="w-4 h-4" />
+                  Change
+                </label>
+                {shouldUpdateInstallCharge && (
+                  <input type="number" aria-label="Installation fee" value={updateInstallCharge} onChange={(e) => setUpdateInstallCharge(e.target.value === '' ? '' : Number(e.target.value))} placeholder="৳, e.g. 3500" className={field} />
+                )}
+              </Row>
+              <Row label="Extra piping, per ft">
+                <label className="inline-flex items-center gap-2 h-9 text-[13px] text-[#3B4049]">
+                  <input type="checkbox" checked={shouldUpdateExtraPipingFee} onChange={(e) => setShouldUpdateExtraPipingFee(e.target.checked)} className="w-4 h-4" />
+                  Change
+                </label>
+                {shouldUpdateExtraPipingFee && (
+                  <input type="number" aria-label="Extra piping fee" value={updateExtraPipingFee} onChange={(e) => setUpdateExtraPipingFee(e.target.value === '' ? '' : Number(e.target.value))} placeholder="৳, e.g. 630" className={field} />
+                )}
+              </Row>
+              <Row label="Warranty">
+                <label className="inline-flex items-center gap-2 h-9 text-[13px] text-[#3B4049]">
+                  <input type="checkbox" checked={shouldUpdateWarranty} onChange={(e) => setShouldUpdateWarranty(e.target.checked)} className="w-4 h-4" />
+                  Change
+                </label>
+                {shouldUpdateWarranty && (
+                  <input type="text" aria-label="Warranty" value={updateWarranty} onChange={(e) => setUpdateWarranty(e.target.value)} placeholder="e.g. 10 years compressor" className={field} />
+                )}
+              </Row>
+              <Row label="Website">
+                <select aria-label="Website" value={updateFeaturedMode} onChange={(e) => setUpdateFeaturedMode(e.target.value as any)} className={field}>
+                  <option value="keep">No change</option>
+                  <option value="enable">Show on website</option>
+                  <option value="disable">Hide from website</option>
                 </select>
-              </div>
-            </div>
+              </Row>
+            </Section>
           </div>
 
-          {/* Footer Actions */}
-          {/* Impact preview — what these settings will actually do */}
-          {(impact.belowCost > 0 || impact.stockChanged > 0) && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-1.5">
-              <p className="text-[11px] font-black text-amber-900 uppercase tracking-wide flex items-center gap-1.5">
-                <AlertCircle className="w-3.5 h-3.5" /> Before you apply
+          {/* Footer: what will happen, then the actions */}
+          <div className="border-t border-[#E6E7EA] px-5 py-3 space-y-2.5 bg-white">
+            {pending.length > 0 ? (
+              <p className="text-[12.5px] text-[#3B4049]">
+                <span className="font-medium text-[#16181D]">Will change: </span>
+                {pending.join(', ')}
               </p>
-              {impact.belowCost > 0 && (
-                <p className="text-[11px] font-bold text-rose-700">
-                  {impact.belowCost} product(s) would end up priced at or below cost — those sales would book a loss.
-                </p>
-              )}
-              {impact.stockChanged > 0 && (
-                <p className="text-[11px] font-bold text-amber-800">
-                  Stock changes on {impact.stockChanged} product(s), net {impact.stockDelta >= 0 ? '+' : ''}
-                  {impact.stockDelta} pcs. Each change is logged to the Stock Adjustments audit trail.
-                </p>
-              )}
-            </div>
-          )}
-
-          <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => setShowDeleteConfirm(true)}
-              className="w-full sm:w-auto px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 transition"
-            >
-              <Trash2 className="w-4 h-4 text-rose-600" />
-              Bulk Delete ({selectedProductIds.length})
-            </button>
-
-            <div className="flex items-center gap-2 w-full sm:w-auto">
+            ) : (
+              <p className="text-[12.5px] text-[#6B7280]">No changes chosen yet.</p>
+            )}
+            {impact.belowCost > 0 && (
+              <p className="text-[12.5px] text-[#B42318] flex items-center gap-1.5">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                {impact.belowCost} product{impact.belowCost === 1 ? '' : 's'} would be priced at or below cost.
+              </p>
+            )}
+            {impact.stockChanged > 0 && (
+              <p className="text-[12.5px] text-[#6B7280]">
+                Stock changes on {impact.stockChanged} product{impact.stockChanged === 1 ? '' : 's'}, net {impact.stockDelta >= 0 ? '+' : ''}
+                {impact.stockDelta} units.
+              </p>
+            )}
+            {formError && <p className="text-[12.5px] text-[#B42318]">{formError}</p>}
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2">
               <button
                 type="button"
-                onClick={onClose}
-                className="w-full sm:w-auto px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition"
+                onClick={() => setShowDeleteConfirm(true)}
+                className="h-9 px-3 rounded-lg text-[13px] text-[#B42318] hover:bg-[#FEF3F2] inline-flex items-center justify-center gap-1.5"
               >
-                Cancel
+                <Trash2 className="w-4 h-4" /> Delete {selectedProductIds.length} product{selectedProductIds.length === 1 ? '' : 's'}
               </button>
-              <button
-                type="submit"
-                className="w-full sm:w-auto px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2"
-              >
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                Apply Changes to {selectedProductIds.length} Products
-              </button>
+              <div className="flex gap-2">
+                <button type="button" onClick={onClose} className="flex-1 sm:flex-none h-9 px-3.5 rounded-lg border border-[#E6E7EA] text-[13px] text-[#16181D] hover:bg-[#F6F7F9]">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={pending.length === 0}
+                  className="flex-1 sm:flex-none h-9 px-4 rounded-lg text-[13px] font-medium text-white bg-[#2E3192] hover:bg-[#25277A] disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Apply to {selectedProductIds.length} product{selectedProductIds.length === 1 ? '' : 's'}
+                </button>
+              </div>
             </div>
           </div>
-
         </form>
-
       </div>
 
-      {/* Bulk Delete Confirm Sub-modal */}
       {showDeleteConfirm && (
-        <div className="modal-overlay fixed inset-0 z-60 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-rose-200 text-center space-y-4 animate-in fade-in zoom-in-95">
-            <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto">
-              <AlertCircle className="w-6 h-6" />
-            </div>
-            <div>
-              <h3 className="text-lg font-black text-slate-900">Confirm Bulk Delete?</h3>
-              <p className="text-xs text-slate-600 mt-1">
-                You are about to permanently remove <span className="font-extrabold text-rose-600">{selectedProductIds.length}</span> selected products from inventory. This action cannot be undone.
-              </p>
-            </div>
-            <div className="flex items-center justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowDeleteConfirm(false)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition"
-              >
+        <div className="modal-overlay fixed inset-0 z-60 bg-[#0B0D12]/60 flex items-center justify-center p-4">
+          <div role="alertdialog" aria-modal="true" aria-label="Delete products" className="bg-white rounded-2xl p-5 max-w-sm w-full shadow-2xl space-y-3">
+            <h3 className="text-[15px] font-semibold text-[#16181D]">
+              Delete {selectedProductIds.length} product{selectedProductIds.length === 1 ? '' : 's'}?
+            </h3>
+            <p className="text-[13px] text-[#6B7280]">They are removed from inventory, the POS and the website. This cannot be undone.</p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setShowDeleteConfirm(false)} className="h-9 px-3.5 rounded-lg border border-[#E6E7EA] text-[13px] text-[#16181D] hover:bg-[#F6F7F9]">
                 Cancel
               </button>
-              <button
-                type="button"
-                onClick={handleConfirmBulkDelete}
-                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs rounded-xl shadow-md transition"
-              >
-                Permanently Delete
+              <button type="button" onClick={handleConfirmBulkDelete} className="h-9 px-3.5 rounded-lg text-[13px] font-medium text-white bg-[#B42318] hover:bg-[#912018]">
+                Delete
               </button>
             </div>
           </div>
         </div>
       )}
-
     </div>
   );
 };

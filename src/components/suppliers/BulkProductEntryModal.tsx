@@ -86,12 +86,6 @@ export const BulkProductEntryModal: React.FC<Props> = ({
   ]);
 
   useEffect(() => {
-    if (suppliers.length > 0 && !supplierId) {
-      setSupplierId(suppliers[0].id);
-    }
-  }, [suppliers, supplierId]);
-
-  useEffect(() => {
     if (prefillRequisition) {
       setBusiness(prefillRequisition.business);
       setSupplierId(prefillRequisition.supplierId);
@@ -237,7 +231,11 @@ export const BulkProductEntryModal: React.FC<Props> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (items.length === 0 || !supplierId) return;
+    if (items.length === 0) return;
+    if (!supplierId) {
+      setFormError('Choose the supplier this stock came from.');
+      return;
+    }
     if (!orderNo.trim()) {
       setFormError('Enter the order number this stock arrived against.');
       return;
@@ -343,13 +341,19 @@ export const BulkProductEntryModal: React.FC<Props> = ({
 
             <div>
               <label className="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">
-                Select Distributor / Supplier
+                Supplier <span className="text-rose-600">*</span>
               </label>
               <select
+                required
+                aria-label="Supplier"
                 value={supplierId}
-                onChange={(e) => setSupplierId(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs font-bold text-slate-800"
+                onChange={(e) => {
+                  setSupplierId(e.target.value);
+                  setFormError('');
+                }}
+                className={`w-full bg-white border rounded-lg p-2 text-xs font-bold ${supplierId ? 'border-slate-300 text-slate-800' : 'border-amber-400 text-slate-500'}`}
               >
+                <option value="">Choose supplier…</option>
                 {suppliers.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.companyName} ({s.name})

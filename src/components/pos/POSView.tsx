@@ -134,6 +134,134 @@ export const POSView: React.FC = () => {
   // Drafts Modal state
   const [showDraftsModal, setShowDraftsModal] = useState<boolean>(false);
 
+  // ===== Auto draft =====
+  // The sale being built is saved on this device as you go, so a reload, a
+  // closed tab or a trip to another screen never loses it. It is cleared
+  // once the sale is completed, saved as a draft or the cart is emptied.
+  const autoDraftKey = `amanat_pos_autodraft:${currentUser.id}`;
+  const [autoDraftRestoredAt, setAutoDraftRestoredAt] = useState<string | null>(null);
+  const [autoDraftReady, setAutoDraftReady] = useState(false);
+
+  useEffect(() => {
+    if (editingSaleInvoice || posPrefill) {
+      setAutoDraftReady(true);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(autoDraftKey);
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (Array.isArray(d.cart) && d.cart.length > 0) {
+          // Use today's product record (stock, prices) where it still exists
+          setCart(
+            d.cart.map((item: CartItem) => ({
+              ...item,
+              product: products.find((p) => p.id === item.product?.id) || item.product
+            }))
+          );
+          setCustomerPhone(d.customerPhone || '');
+          setCustomerName(d.customerName || '');
+          setCustomerAddress(d.customerAddress || '');
+          setLinkedCustomerId(d.linkedCustomerId || '');
+          setGlobalPriceType(d.globalPriceType === 'wholesale' ? 'wholesale' : 'retail');
+          setPaymentMode(d.paymentMode || 'cash');
+          if (d.selectedAccountId) setSelectedAccountId(d.selectedAccountId);
+          setCustomerPaymentNumber(d.customerPaymentNumber || '');
+          setOverallDiscount(Number(d.overallDiscount) || 0);
+          setDiscountMode(d.discountMode === 'percent' ? 'percent' : 'amount');
+          setShowSpDiscount(!!d.showSpDiscount);
+          setSpDiscountMode(d.spDiscountMode === 'percent' ? 'percent' : 'amount');
+          setSpDiscountInput(Number(d.spDiscountInput) || 0);
+          setReferralName(d.referralName || '');
+          setSrName(d.srName || '');
+          setIsInstallment(!!d.isInstallment);
+          setInstallmentMonths(Number(d.installmentMonths) || 3);
+          setDownPayment(Number(d.downPayment) || 0);
+          setSaleNotes(d.saleNotes || '');
+          setAutoDraftRestoredAt(d.savedAt || new Date().toISOString());
+        }
+      }
+    } catch {
+      /* a broken saved draft is ignored */
+    }
+    setAutoDraftReady(true);
+    // Runs once when the POS opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!autoDraftReady || editingSaleInvoice) return;
+    const t = setTimeout(() => {
+      try {
+        if (cart.length === 0) {
+          localStorage.removeItem(autoDraftKey);
+          setAutoDraftRestoredAt(null);
+          return;
+        }
+        localStorage.setItem(
+          autoDraftKey,
+          JSON.stringify({
+            savedAt: new Date().toISOString(),
+            cart,
+            customerPhone,
+            customerName,
+            customerAddress,
+            linkedCustomerId,
+            globalPriceType,
+            paymentMode,
+            selectedAccountId,
+            customerPaymentNumber,
+            overallDiscount,
+            discountMode,
+            showSpDiscount,
+            spDiscountMode,
+            spDiscountInput,
+            referralName,
+            srName,
+            isInstallment,
+            installmentMonths,
+            downPayment,
+            saleNotes
+          })
+        );
+      } catch {
+        /* storage full or unavailable: nothing to do */
+      }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [
+    autoDraftReady, editingSaleInvoice, autoDraftKey, cart, customerPhone, customerName, customerAddress, linkedCustomerId,
+    globalPriceType, paymentMode, selectedAccountId, customerPaymentNumber, overallDiscount, discountMode, showSpDiscount,
+    spDiscountMode, spDiscountInput, referralName, srName, isInstallment, installmentMonths, downPayment, saleNotes
+  ]);
+
+  const discardAutoDraft = () => {
+    setCart([]);
+    setCustomerName('');
+    setCustomerPhone('');
+    setCustomerAddress('');
+    setLinkedCustomerId('');
+    setOverallDiscount(0);
+    setShowSpDiscount(false);
+    setSpDiscountInput(0);
+    setReferralName('');
+    setSrName('');
+    setPaidAmount(0);
+    setIsCustomPaid(false);
+    setDownPayment(0);
+    setIsInstallment(false);
+    setCustomerPaymentNumber('');
+    setSplitMode(false);
+    setSplitRows([]);
+    setSaleNotes('');
+    try {
+      localStorage.removeItem(autoDraftKey);
+    } catch {
+      /* ignore */
+    }
+    setAutoDraftRestoredAt(null);
+  };
+
   // Load editing sale invoice into cart state if provided by context
   useEffect(() => {
     if (editingSaleInvoice) {
@@ -755,11 +883,17 @@ export const POSView: React.FC = () => {
       const installmentPlan = installmentPlans.find(
         (plan) => plan.id === completedInvoice.installmentPlanId || plan.invoiceId === completedInvoice.id
       );
-      exportCustomerInvoicePDF(completedInvoice, settings, 'bw', installmentPlan);
+      exportCustomerInvoicePDF(completedInvoice, settings, installmentPlan);
       setActiveReceiptInvoice(null);
     }
 
-    // Reset POS cart for next sale
+    // Reset POS cart for next sale (and drop the auto draft right away)
+    try {
+      localStorage.removeItem(autoDraftKey);
+    } catch {
+      /* ignore */
+    }
+    setAutoDraftRestoredAt(null);
     setCart([]);
     setCustomerName('');
     setCustomerPhone('');
@@ -867,6 +1001,29 @@ export const POSView: React.FC = () => {
             Exit full screen
             <kbd className="hidden md:inline text-xs text-[#9CA3AF]">Esc</kbd>
           </button>
+        </div>
+      )}
+
+      {/* Restored auto draft notice */}
+      {autoDraftRestoredAt && !editingSaleInvoice && cart.length > 0 && (
+        <div className="px-3 py-2 rounded-lg border border-[#E6E7EA] bg-[#EEF0FB] flex items-center justify-between gap-3 shrink-0 text-[13px] text-[#16181D]">
+          <span>
+            Your unsaved sale from{' '}
+            {new Date(autoDraftRestoredAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{' '}
+            was brought back.
+          </span>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setAutoDraftRestoredAt(null)}
+              className="px-2.5 h-7 rounded-md text-[#4F53C8] font-medium hover:bg-white"
+            >
+              Keep
+            </button>
+            <button type="button" onClick={discardAutoDraft} className="px-2.5 h-7 rounded-md text-[#6B7280] hover:bg-white hover:text-[#B42318]">
+              Discard
+            </button>
+          </div>
         </div>
       )}
 
@@ -991,6 +1148,11 @@ export const POSView: React.FC = () => {
                 <Clock className="w-4 h-4 text-[#6B7280]" />
                 <span>Drafts{draftInvoices.length > 0 ? ` ${draftInvoices.length}` : ''}</span>
               </button>
+              {!editingSaleInvoice && cart.length > 0 && (
+                <span className="hidden md:inline-flex items-center gap-1.5 text-[12px] text-[#6B7280] shrink-0" title="This sale is saved on this device as you work">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#067647]" /> Auto-saved
+                </span>
+              )}
 
               {/* Maximize / Minimize Controller Button */}
               <button

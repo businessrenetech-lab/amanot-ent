@@ -515,7 +515,7 @@ export const InvoicesView: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => exportCustomerInvoicePDF(s, settings, 'bw')}
+                  onClick={() => exportCustomerInvoicePDF(s, settings)}
                   className="flex-1 min-w-[5.5rem] flex items-center justify-center gap-1.5 py-2 bg-slate-800 text-white rounded-lg text-xs font-bold"
                 >
                   <Printer className="w-3.5 h-3.5 text-amber-400" /> Print
@@ -680,7 +680,7 @@ export const InvoicesView: React.FC = () => {
 
                         <button
                           type="button"
-                          onClick={() => exportCustomerInvoicePDF(s, settings, 'bw')}
+                          onClick={() => exportCustomerInvoicePDF(s, settings)}
                           className="w-8 h-8 bg-slate-800 hover:bg-slate-900 text-white rounded-lg inline-flex items-center justify-center shadow-xs"
                           title="Print black and white invoice"
                           aria-label="Print black and white invoice"

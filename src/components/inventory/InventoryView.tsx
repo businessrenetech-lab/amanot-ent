@@ -27,6 +27,7 @@ import {
   Filter
 } from 'lucide-react';
 import { BulkProductEntryModal } from '../suppliers/BulkProductEntryModal';
+import { StockHistoryPanel } from './StockHistoryPanel';
 import { StockAdjustmentModal } from './StockAdjustmentModal';
 import { DamageControlModal } from './DamageControlModal';
 import { SupplierReturnModal } from '../suppliers/SupplierReturnModal';
@@ -60,8 +61,10 @@ export const InventoryView: React.FC = () => {
 
   // Inventory Sub-Tab
   const [inventoryTab, setInventoryTab] = useState<
-    'active_inventory' | 'stock_adjustments' | 'damage_logs' | 'supplier_returns'
+    'active_inventory' | 'stock_history' | 'stock_adjustments' | 'damage_logs' | 'supplier_returns'
   >('active_inventory');
+  // Stock history opened from a product row shows just that product
+  const [historyProduct, setHistoryProduct] = useState<{ id: string; name: string } | null>(null);
 
   // Modals state
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
@@ -216,6 +219,7 @@ export const InventoryView: React.FC = () => {
               className="appearance-none bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl pl-9 pr-9 py-2 shadow-sm cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-400 transition min-w-[210px]"
             >
               <option value="active_inventory">Active Catalog ({filteredProducts.length})</option>
+              <option value="stock_history">Stock history</option>
               <option value="stock_adjustments">Stock Adjustments ({stockAdjustments.length})</option>
               <option value="damage_logs">Damage Control Logs ({damageLogs.length})</option>
               <option value="supplier_returns">Supplier Returns ({supplierReturns.length})</option>
@@ -408,39 +412,32 @@ export const InventoryView: React.FC = () => {
 
       {/* Bulk Operations Toolbar */}
       {selectedProductIds.length > 0 && (
-        <div className="bg-gradient-to-r from-amber-500 via-amber-600 to-amber-700 text-white p-4 rounded-2xl shadow-lg border border-amber-400/30 flex flex-wrap items-center justify-between gap-4 animate-in fade-in slide-in-from-top-2 duration-200">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-white/20 rounded-xl">
-              <Edit2 className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <span className="font-extrabold text-sm text-white">
-                {selectedProductIds.length} Product(s) Selected
-              </span>
-              <p className="text-[11px] text-amber-100 font-medium">
-                Bulk edits propagate instantly across POS grid, store catalog, and quotes.
+        <div className="bg-white border border-[#E6E7EA] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-2 z-10 shadow-sm">
+          <div className="min-w-0">
+            <p className="text-[14px] font-semibold text-[#16181D]">
+              {selectedProductIds.length} product{selectedProductIds.length === 1 ? '' : 's'} selected
+            </p>
+            {hiddenSelectedCount > 0 && (
+              <p className="text-[12.5px] text-[#B54708] mt-0.5">
+                {hiddenSelectedCount} selected product{hiddenSelectedCount === 1 ? ' is' : 's are'} hidden by the current filter and will still be edited.
               </p>
-              {hiddenSelectedCount > 0 && (
-                <p className="text-[11px] text-white font-extrabold mt-0.5 bg-rose-600/80 px-2 py-0.5 rounded inline-block">
-                  ⚠ {hiddenSelectedCount} selected item(s) are hidden by the current filter and will still be edited.
-                </p>
-              )}
-            </div>
+            )}
           </div>
-
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setIsBulkEditModalOpen(true)}
-              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-xl shadow-md transition flex items-center gap-2 active:scale-95"
+              type="button"
+              onClick={() => setSelectedProductIds([])}
+              className="h-9 px-3 rounded-lg border border-[#E6E7EA] bg-white text-[13px] text-[#3B4049] hover:bg-[#F6F7F9]"
             >
-              <Sliders className="w-4 h-4 text-amber-400" />
-              Bulk Edit Selected Items
+              Clear selection
             </button>
             <button
-              onClick={() => setSelectedProductIds([])}
-              className="px-3 py-2 bg-white/20 hover:bg-white/30 text-white font-bold text-xs rounded-xl transition"
+              type="button"
+              onClick={() => setIsBulkEditModalOpen(true)}
+              className="h-9 px-3.5 rounded-lg text-[13px] font-medium text-white bg-[#2E3192] hover:bg-[#25277A] inline-flex items-center gap-2"
             >
-              Clear Selection
+              <Sliders className="w-4 h-4" />
+              Edit selected
             </button>
           </div>
         </div>
@@ -537,6 +534,15 @@ export const InventoryView: React.FC = () => {
                     className="px-3 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold"
                   >
                     Receive
+                  </button>
+                  <button
+                    onClick={() => {
+                      setHistoryProduct({ id: p.id, name: p.name });
+                      setInventoryTab('stock_history');
+                    }}
+                    className="px-3 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold"
+                  >
+                    History
                   </button>
                   <button
                     onClick={() => deleteProduct(p.id)}
@@ -697,6 +703,17 @@ export const InventoryView: React.FC = () => {
                       </button>
 
                       <button
+                        onClick={() => {
+                          setHistoryProduct({ id: p.id, name: p.name });
+                          setInventoryTab('stock_history');
+                        }}
+                        className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
+                        title="When and how this product's stock came in"
+                      >
+                        History
+                      </button>
+
+                      <button
                         onClick={() => deleteProduct(p.id)}
                         className="p-1 text-slate-400 hover:text-rose-600"
                         title="Delete Product"
@@ -715,6 +732,10 @@ export const InventoryView: React.FC = () => {
       )}
 
       {/* SUB-TAB 2: Stock Adjustments History */}
+      {inventoryTab === 'stock_history' && (
+        <StockHistoryPanel productFilter={historyProduct} onClearProduct={() => setHistoryProduct(null)} />
+      )}
+
       {inventoryTab === 'stock_adjustments' && (
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
           <div className="px-5 py-4 bg-white text-[#16181D] flex items-center justify-between border-b border-[#E6E7EA]">
