@@ -350,7 +350,6 @@ interface AppContextType {
     receivedOn?: string;
   }) => PurchaseOrder;
   /** Super admin: clear all transactions and customers, set stock and balances to 0. Products stay. */
-  startFresh: () => void;
   updatePurchaseOrder: (id: string, updated: Partial<PurchaseOrder>) => void;
   deletePurchaseOrder: (id: string) => void;
 
@@ -2689,29 +2688,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newPO;
   };
 
-  const startFresh = () => {
-    setProducts((prev) => prev.map((p) => ({ ...p, stockQty: 0 })));
-    setCustomers([]);
-    setSales([]);
-    setInstallmentPlans([]);
-    setQuotations([]);
-    setSupplierRequisitions([]);
-    setPurchaseOrders([]);
-    setExpenses([]);
-    setSmsLogs([]);
-    setStockAdjustments([]);
-    setDamageLogs([]);
-    setSupplierReturns([]);
-    setCustomerReturns([]);
-    setAccountTransfers([]);
-    setSupplierPayments([]);
-    setLedgerEntries([]);
-    setSuppliers((prev) => prev.map((s) => ({ ...s, balance: 0 })));
-    setAccounts((prev) => prev.map((a) => ({ ...a, openingBalance: 0, currentBalance: 0 })));
-    setActiveReceiptInvoice(null);
-    showToast('Fresh start done. Products kept with stock at 0; all records cleared.');
-  };
-
   const updatePurchaseOrder = (id: string, updatedFields: Partial<PurchaseOrder>) => {
     setPurchaseOrders((prev) =>
       prev.map((po) => {
@@ -3166,7 +3142,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         purchaseOrders,
         addPurchaseOrder,
         processBulkProductEntry,
-        startFresh,
         updatePurchaseOrder,
         deletePurchaseOrder,
         expenses,
