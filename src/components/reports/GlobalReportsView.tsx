@@ -1,5 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useLessSpecial } from '../../utils/specialDiscountView';
+import { SpecialDiscountSwitch } from '../common/SpecialDiscountSwitch';
 import { BusinessType, Expense, PurchaseOrder, SaleInvoice } from '../../types';
 import {
   BarChart3,
@@ -37,7 +39,7 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { generateBrandedReportPDF, ReportPdfOptions } from '../../utils/reportPdfGenerator';
-import { buildStatementEntries, buildStatementTotals, STATEMENT_TYPE_LABEL } from '../../utils/unifiedStatement';
+import { buildStatementEntries, buildStatementTotals, STATEMENT_TYPE_LABEL, statementSummaryRows } from '../../utils/unifiedStatement';
 import { formatDate } from '../../utils/formatDate';
 import { paymentModeLabel, splitBreakdownText } from '../../utils/paymentLabel';
 import { UnifiedStatementView } from './UnifiedStatementView';
@@ -99,6 +101,8 @@ export const GlobalReportsView: React.FC = () => {
   } = useApp();
 
   const [selectedReportType, setSelectedReportType] = useState<ReportType>('profit_loss');
+  // Special (referral) discounts: deducted from sales and cash by default, switchable
+  const [lessSpecial] = useLessSpecial();
   // Category filter: only applies to reports built from products or line items
   const [categoryFilter, setCategoryFilter] = useState('all');
   const catActive = categoryFilter !== 'all' && CATEGORY_REPORTS.has(selectedReportType);
@@ -372,15 +376,18 @@ export const GlobalReportsView: React.FC = () => {
   const grossInvoicedRevenue = filteredSales.reduce((acc, s) => acc + s.subtotal, 0);
   const totalDiscountsAllowed = filteredSales.reduce((acc, s) => acc + s.discountTotal, 0);
   const grossSalesGrandTotal = filteredSales.reduce((acc, s) => acc + s.grandTotal, 0);
-  const netRevenue = grossSalesGrandTotal - totalCustomerReturnsAmount;
+  // Referral (special discount) payouts are a real cost of sale, not a customer discount.
+  // With the switch on they come off net sales; off, they show as a cost line.
+  // Net profit is the same either way.
+  const totalReferralExpense = filteredSales.reduce((acc, s) => acc + (s.specialDiscount || 0), 0);
+  const specialInSales = lessSpecial ? totalReferralExpense : 0;
+  const netRevenue = grossSalesGrandTotal - totalCustomerReturnsAmount - specialInSales;
   const totalCOGS = filteredSales.reduce((acc, s) => acc + s.totalCost, 0);
   const grossProfit = netRevenue - totalCOGS;
 
-  // Referral (special discount) payouts are a real cost of sale, not a customer discount
-  const totalReferralExpense = filteredSales.reduce((acc, s) => acc + (s.specialDiscount || 0), 0);
   const totalOperatingExpenses = filteredExpenses.reduce((acc, e) => acc + e.amount, 0);
   const netOperatingProfit =
-    grossProfit - totalOperatingExpenses - totalDamageLossAmount - totalReferralExpense;
+    grossProfit - totalOperatingExpenses - totalDamageLossAmount - (totalReferralExpense - specialInSales);
 
   // Filtered Installment Schedule EMI Collections in selected Period (mapped by paidDate)
   const filteredInstallmentCollections = useMemo(() => {
@@ -485,11 +492,11 @@ export const GlobalReportsView: React.FC = () => {
       r.invoices += 1;
       r.units += s.items.reduce((t, i) => t + i.quantity, 0);
       r.gross += s.grandTotal;
-      r.net += s.grandTotal - (s.specialDiscount || 0) - (s.returnedAmount || 0);
+      r.net += s.grandTotal - (lessSpecial ? s.specialDiscount || 0 : 0) - (s.returnedAmount || 0);
       r.collected += s.paidAmount || 0;
     });
     return Object.values(map).sort((a, b) => b.net - a.net);
-  }, [filteredSales]);
+  }, [filteredSales, lessSpecial]);
 
   const periodEmiCollectionTotal = useMemo(() => {
     return filteredInstallmentCollections.reduce((sum, item) => sum + item.amountPaid, 0);
@@ -510,7 +517,10 @@ export const GlobalReportsView: React.FC = () => {
   // Realized Cash Flow
   const totalCashInflow = periodPosCashTotal + periodDownPaymentTotal + periodEmiCollectionTotal;
   const totalStockProcurementOutflow = filteredPurchaseOrders.reduce((acc, po) => acc + po.paidAmount, 0);
-  const netCashFlow = totalCashInflow - (totalStockProcurementOutflow + totalOperatingExpenses);
+  // Special discounts are paid out of the money collected (switchable)
+  const specialPaidOut = lessSpecial ? totalReferralExpense : 0;
+  const totalCashOutflow = totalStockProcurementOutflow + totalOperatingExpenses + specialPaidOut;
+  const netCashFlow = totalCashInflow - totalCashOutflow;
 
   // Receivables & Installment Portfolio Assets
   const totalOutstandingDues = filteredSales.reduce((acc, s) => acc + s.dueAmount, 0);
@@ -858,7 +868,15 @@ export const GlobalReportsView: React.FC = () => {
     XLSX.writeFile(wb, `Audit_Report_${dateMode}_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
-  const getDateFilterLabel = () => periodText(dateMode, fromDate, toDate) + (catActive ? `, ${categoryFilter}` : '');
+  const SPECIAL_REPORTS = new Set(['profit_loss', 'cash_flow', 'sales', 'sr_sales', 'statement']);
+  const getDateFilterLabel = () =>
+    periodText(dateMode, fromDate, toDate) +
+    (catActive ? `, ${categoryFilter}` : '') +
+    (SPECIAL_REPORTS.has(selectedReportType) && totalReferralExpense > 0
+      ? lessSpecial
+        ? ', after special discounts'
+        : ', before special discounts'
+      : '');
 
   const handleExportPDF = () => {
     const money = (n: number) => taka(n);
@@ -1189,7 +1207,8 @@ export const GlobalReportsView: React.FC = () => {
           ['Total money in', money(totalCashInflow)],
           ['Paid to suppliers', money(-totalStockProcurementOutflow)],
           ['Expenses paid', money(-totalOperatingExpenses)],
-          ['Total money out', money(-(totalStockProcurementOutflow + totalOperatingExpenses))],
+          ...(specialPaidOut > 0 ? [['Special discounts paid', money(-specialPaidOut)]] : []),
+          ['Total money out', money(-totalCashOutflow)],
           ['Net cash', money(netCashFlow)]
         ]
       });
@@ -1240,7 +1259,8 @@ export const GlobalReportsView: React.FC = () => {
         purchaseOrders: filteredPurchaseOrders,
         expenses: filteredExpenses,
         customerReturns: filteredCustomerReturns,
-        damageLogs: filteredDamageLogs
+        damageLogs: filteredDamageLogs,
+        lessSpecial
       };
       const entries = buildStatementEntries(input);
       const t = buildStatementTotals(input);
@@ -1251,13 +1271,8 @@ export const GlobalReportsView: React.FC = () => {
             heading: 'Summary',
             tableHeaders: ['', 'Amount'],
             tableData: [
-              ['Net sales', money(t.netSales)],
-              ['Cost of goods sold', money(-t.totalCOGS)],
-              ['Gross profit', money(t.grossProfit)],
-              ['Purchases', money(-t.totalPurchase)],
-              ['Expenses', money(-t.totalExpense)],
-              ['Damaged stock', money(-t.totalDamage)],
-              ['Net profit', money(t.netProfit)]
+              ...statementSummaryRows(t).map(([label, value]) => [label, money(value)]),
+              ['Purchases, not counted in profit', money(t.totalPurchase)]
             ]
           },
           {
@@ -1343,12 +1358,18 @@ export const GlobalReportsView: React.FC = () => {
       case 'cash_flow':
         return [
           { label: 'Money in', value: taka(totalCashInflow) },
-          { label: 'Money out', value: taka(totalStockProcurementOutflow + totalOperatingExpenses) },
+          { label: 'Money out', value: taka(totalCashOutflow) },
           { label: 'Net cash', value: taka(netCashFlow), tone: netCashFlow < 0 ? 'loss' : 'gain' }
         ];
       case 'sales':
         return [
-          { label: 'Sales', value: taka(total(auditedSalesList.map((s) => s.grandTotal))), sub: `${auditedSalesList.length} invoices` },
+          (() => {
+            const gross = total(auditedSalesList.map((s) => s.grandTotal));
+            const sp = total(auditedSalesList.map((s) => s.specialDiscount || 0));
+            return lessSpecial && sp > 0
+              ? { label: 'Sales', value: taka(gross - sp), sub: `${auditedSalesList.length} invoices, after ${taka(sp)} special discounts` }
+              : { label: 'Sales', value: taka(gross), sub: `${auditedSalesList.length} invoices` };
+          })(),
           { label: 'Collected', value: taka(total(auditedSalesList.map((s) => s.paidAmount))) },
           { label: 'Still due', value: taka(total(auditedSalesList.map((s) => s.dueAmount))) },
           { label: 'Cost of goods', value: taka(total(auditedSalesList.map((s) => s.totalCost))) }
@@ -1454,13 +1475,14 @@ export const GlobalReportsView: React.FC = () => {
   const profitLossRows: string[][] = [
     ['Sales before discounts', taka(grossSalesGrandTotal + totalDiscountsAllowed)],
     ['Discounts given', taka(-totalDiscountsAllowed)],
+    ...(specialInSales > 0 ? [['Special discounts', taka(-specialInSales)]] : []),
     ['Returns refunded', taka(-totalCustomerReturnsAmount)],
     ['Net sales', taka(netRevenue)],
     ['Cost of goods sold', taka(-totalCOGS)],
     ['Gross profit', taka(grossProfit)],
     ...expenseByCategory.map(([cat, amt]) => [cat, taka(-amt)]),
     ...(totalDamageLossAmount > 0 ? [['Damaged stock', taka(-totalDamageLossAmount)]] : []),
-    ...(totalReferralExpense > 0 ? [['Referral payouts', taka(-totalReferralExpense)]] : []),
+    ...(totalReferralExpense - specialInSales > 0 ? [['Referral payouts', taka(-(totalReferralExpense - specialInSales))]] : []),
     ['Net profit', taka(netOperatingProfit)]
   ];
 
@@ -1491,6 +1513,7 @@ export const GlobalReportsView: React.FC = () => {
           >
             <Segmented label="Period" value={dateMode as PeriodMode} options={PERIODS} onChange={(v) => setDateMode(v)} />
             {dateMode === 'custom' && <DateRange from={fromDate} to={toDate} onFrom={setFromDate} onTo={setToDate} />}
+            {SPECIAL_REPORTS.has(selectedReportType) && <SpecialDiscountSwitch />}
             {showCategory && (
               <select aria-label="Category" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="rpt-input h-8 px-2.5 text-[13px]">
                 <option value="all">All categories</option>
@@ -1509,6 +1532,7 @@ export const GlobalReportsView: React.FC = () => {
         <section className="rpt-statement overflow-hidden bg-white border rounded-xl" style={{ borderColor: RC.line }}>
           <StatementRow label="Sales before discounts" value={grossSalesGrandTotal + totalDiscountsAllowed} />
           <StatementRow label="Discounts given" value={-totalDiscountsAllowed} indent />
+          {specialInSales > 0 && <StatementRow label="Special discounts" value={-specialInSales} indent />}
           <StatementRow label="Returns refunded" value={-totalCustomerReturnsAmount} indent />
           <StatementRow label="Net sales" value={netRevenue} total />
           <StatementRow label="Cost of goods sold" value={-totalCOGS} indent />
@@ -1519,7 +1543,7 @@ export const GlobalReportsView: React.FC = () => {
             expenseByCategory.map(([cat, amt]) => <StatementRow key={cat} label={cat} value={-amt} indent />)
           )}
           {totalDamageLossAmount > 0 && <StatementRow label="Damaged stock" value={-totalDamageLossAmount} indent />}
-          {totalReferralExpense > 0 && <StatementRow label="Referral payouts" value={-totalReferralExpense} indent />}
+          {totalReferralExpense - specialInSales > 0 && <StatementRow label="Referral payouts" value={-(totalReferralExpense - specialInSales)} indent />}
           <StatementRow label="Net profit" value={netOperatingProfit} grand note={netRevenue ? `${((netOperatingProfit / netRevenue) * 100).toFixed(1)}%` : undefined} />
         </section>
       )}
@@ -2864,7 +2888,8 @@ export const GlobalReportsView: React.FC = () => {
           <StatementRow label="Money in" value={totalCashInflow} total />
           <StatementRow label="Paid to suppliers" value={-totalStockProcurementOutflow} indent />
           <StatementRow label="Expenses paid" value={-totalOperatingExpenses} indent />
-          <StatementRow label="Money out" value={-(totalStockProcurementOutflow + totalOperatingExpenses)} total />
+          {specialPaidOut > 0 && <StatementRow label="Special discounts paid" value={-specialPaidOut} indent />}
+          <StatementRow label="Money out" value={-totalCashOutflow} total />
           <StatementRow label="Net cash" value={netCashFlow} grand />
         </section>
       )}

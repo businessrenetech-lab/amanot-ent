@@ -4,8 +4,10 @@ import {
   buildStatementEntries,
   buildStatementTotals,
   StatementEntryType,
-  STATEMENT_TYPE_LABEL
+  STATEMENT_TYPE_LABEL,
+  statementSummaryRows
 } from '../../utils/unifiedStatement';
+import { useLessSpecial } from '../../utils/specialDiscountView';
 import { formatDate } from '../../utils/formatDate';
 import { Search } from 'lucide-react';
 import { RC, Segmented, StatementRow } from './reportUi';
@@ -48,7 +50,8 @@ export const UnifiedStatementView: React.FC<Props> = ({
   const [typeFilter, setTypeFilter] = useState<'all' | StatementEntryType>('all');
   const [search, setSearch] = useState('');
 
-  const input = { sales, purchaseOrders, expenses, customerReturns, damageLogs, profitMarginMultiplier };
+  const [lessSpecial] = useLessSpecial();
+  const input = { sales, purchaseOrders, expenses, customerReturns, damageLogs, profitMarginMultiplier, lessSpecial };
 
   const entries = useMemo(
     () => buildStatementEntries(input),
@@ -57,7 +60,7 @@ export const UnifiedStatementView: React.FC<Props> = ({
 
   const totals = useMemo(
     () => buildStatementTotals(input),
-    [sales, purchaseOrders, expenses, customerReturns, damageLogs, profitMarginMultiplier]
+    [sales, purchaseOrders, expenses, customerReturns, damageLogs, profitMarginMultiplier, lessSpecial]
   );
 
   // Filtering is display-only — the footer always totals the visible rows,
@@ -89,15 +92,9 @@ export const UnifiedStatementView: React.FC<Props> = ({
     <div className="space-y-5">
       {/* Summary first: the answer, then the detail */}
       <section className="overflow-hidden bg-white border rounded-xl" style={{ borderColor: RC.line }}>
-        <StatementRow label="Sales" value={totals.grossSales} />
-        {totals.customerReturns > 0 && <StatementRow label="Returns refunded" value={-totals.customerReturns} indent />}
-        {totals.referralExpense > 0 && <StatementRow label="Referral payouts" value={-totals.referralExpense} indent />}
-        <StatementRow label="Net sales" value={totals.netSales} total />
-        <StatementRow label="Cost of goods sold" value={-totals.totalCOGS} indent />
-        <StatementRow label="Gross profit" value={totals.grossProfit} total />
-        <StatementRow label="Operating expenses" value={-totals.totalExpense} indent />
-        {totals.totalDamage > 0 && <StatementRow label="Damaged stock" value={-totals.totalDamage} indent />}
-        <StatementRow label={totals.isProfit ? 'Net profit' : 'Net loss'} value={totals.netProfit} grand />
+        {statementSummaryRows(totals).map(([label, value, kind], i) => (
+          <StatementRow key={label} label={label} value={value} indent={kind === 'line' && i > 0} total={kind === 'total'} grand={kind === 'grand'} />
+        ))}
       </section>
       <p className="text-[12.5px] -mt-2" style={{ color: RC.muted }}>
         Purchases of {amt(totals.totalPurchase)} are stock bought, not a cost; they count when the items sell.

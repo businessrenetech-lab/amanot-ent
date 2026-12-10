@@ -30,8 +30,11 @@ import { UnifiedStatementView } from './UnifiedStatementView';
 import {
   buildStatementEntries,
   buildStatementTotals,
-  STATEMENT_TYPE_LABEL
+  STATEMENT_TYPE_LABEL,
+  statementSummaryRows
 } from '../../utils/unifiedStatement';
+import { useLessSpecial } from '../../utils/specialDiscountView';
+import { SpecialDiscountSwitch } from '../common/SpecialDiscountSwitch';
 import {
   RC,
   PERIODS,
@@ -59,6 +62,8 @@ export const AuditReportsView: React.FC = () => {
   const isSuperAdmin = currentUser.role === 'super_admin';
 
   const [auditTab, setAuditTab] = useState<AuditTab>('profit_loss');
+  // Special (referral) discounts come off net sales by default (switchable)
+  const [lessSpecial] = useLessSpecial();
   const [categoryFilter, setCategoryFilter] = useState('all');
   const catActive = categoryFilter !== 'all' && (auditTab === 'product_sales' || auditTab === 'purchases');
 
@@ -345,7 +350,8 @@ export const AuditReportsView: React.FC = () => {
 
   const auditGrossSales = auditedSalesList.reduce((acc, s) => acc + s.grandTotal, 0);
   const auditReturnsTotal = auditedReturnsList.reduce((acc, r) => acc + r.totalRefundAmount, 0);
-  const auditRevenue = auditGrossSales - auditReturnsTotal;
+  const auditSpecial = lessSpecial ? auditedSalesList.reduce((acc, s) => acc + (s.specialDiscount || 0), 0) : 0;
+  const auditRevenue = auditGrossSales - auditReturnsTotal - auditSpecial;
   const auditCOGS = auditedSalesList.reduce((acc, s) => acc + s.totalCost, 0);
   const profitMultiplier = auditConfig.profitMarginMultiplier ?? 0.8;
   const auditGrossProfit = (auditRevenue - auditCOGS) * profitMultiplier;
@@ -442,7 +448,8 @@ export const AuditReportsView: React.FC = () => {
     purchaseOrders: auditedPurchaseOrdersList,
     expenses: auditedExpensesList,
     customerReturns: auditedReturnsList,
-    profitMarginMultiplier: auditConfig.profitMarginMultiplier ?? 0.8
+    profitMarginMultiplier: auditConfig.profitMarginMultiplier ?? 0.8,
+    lessSpecial
   };
 
   const money = (n: number) => taka(n);
@@ -456,16 +463,8 @@ export const AuditReportsView: React.FC = () => {
         heading: 'Summary',
         tableHeaders: ['', 'Amount'],
         tableData: [
-          ['Sales', money(t.grossSales)],
-          ['Returns refunded', money(-t.customerReturns)],
-          ['Referral payouts', money(-t.referralExpense)],
-          ['Net sales', money(t.netSales)],
-          ['Cost of goods sold', money(-t.totalCOGS)],
-          ['Gross profit', money(t.grossProfit)],
-          ['Purchases', money(t.totalPurchase)],
-          ['Expenses', money(-t.totalExpense)],
-          ['Damaged stock', money(-t.totalDamage)],
-          [t.isProfit ? 'Net profit' : 'Net loss', money(t.netProfit)]
+          ...statementSummaryRows(t).map(([label, value]) => [label, money(value)]),
+          ['Purchases, not counted in profit', money(t.totalPurchase)]
         ]
       },
       {
@@ -495,6 +494,7 @@ export const AuditReportsView: React.FC = () => {
       tableData: [
         ['Sales', money(auditGrossSales)],
         ['Returns refunded', money(-auditReturnsTotal)],
+        ...(auditSpecial > 0 ? [['Special discounts', money(-auditSpecial)]] : []),
         ['Net sales', money(auditRevenue)],
         ['Cost of goods sold', money(-auditCOGS)],
         [`Gross profit, counted at ${multiplierLabel}`, money(auditGrossProfit)],
@@ -795,6 +795,7 @@ export const AuditReportsView: React.FC = () => {
           >
             <Segmented label="Period" value={dateMode} options={PERIODS} onChange={(v) => setDateMode(v)} />
             {dateMode === 'custom' && <DateRange from={fromDate} to={toDate} onFrom={setFromDate} onTo={setToDate} />}
+            {(auditTab === 'profit_loss' || auditTab === 'statement' || auditTab === 'full_report') && <SpecialDiscountSwitch />}
             {(auditTab === 'product_sales' || auditTab === 'purchases') && (
               <select aria-label="Category" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="rpt-input h-8 px-2.5 text-[13px]">
                 <option value="all">All categories</option>
@@ -820,6 +821,7 @@ export const AuditReportsView: React.FC = () => {
         <section className="rpt-statement overflow-hidden bg-white border rounded-xl" style={{ borderColor: RC.line }}>
           <StatementRow label="Sales" value={auditGrossSales} />
           {auditReturnsTotal > 0 && <StatementRow label="Returns refunded" value={-auditReturnsTotal} indent />}
+          {auditSpecial > 0 && <StatementRow label="Special discounts" value={-auditSpecial} indent />}
           <StatementRow label="Net sales" value={auditRevenue} total />
           <StatementRow label="Cost of goods sold" value={-auditCOGS} indent />
           <StatementRow label={`Gross profit, counted at ${multiplierPct}%`} value={auditGrossProfit} total />

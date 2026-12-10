@@ -40,6 +40,8 @@ export interface StatementTotals {
   grossSales: number;
   customerReturns: number;
   referralExpense: number;
+  /** Special discounts taken off net sales (0 when shown as a cost instead). */
+  specialInSales: number;
   netSales: number;
 
   totalCOGS: number;
@@ -61,6 +63,11 @@ export interface BuildStatementInput {
   damageLogs?: DamageLog[];
   /** Audit view scales reported profit; defaults to 1 (no adjustment). */
   profitMarginMultiplier?: number;
+  /**
+   * Special (referral) discounts: true (default) takes them off net sales;
+   * false shows sales before them and the payout as a cost after expenses.
+   */
+  lessSpecial?: boolean;
 }
 
 const dateOf = (value: string): string => (value || '').substring(0, 10);
@@ -157,23 +164,25 @@ export function buildStatementTotals(input: BuildStatementInput): StatementTotal
     expenses,
     customerReturns = [],
     damageLogs = [],
-    profitMarginMultiplier = 1
+    profitMarginMultiplier = 1,
+    lessSpecial = true
   } = input;
 
   const grossSales = sales.reduce((sum, s) => sum + s.grandTotal, 0);
   const returns = customerReturns.reduce((sum, r) => sum + r.totalRefundAmount, 0);
   // Referral payouts are absorbed by the business, so they reduce net sales
   const referralExpense = sales.reduce((sum, s) => sum + (s.specialDiscount || 0), 0);
-  const netSales = grossSales - returns - referralExpense;
+  const specialInSales = lessSpecial ? referralExpense : 0;
+  const netSales = grossSales - returns - specialInSales;
 
   const totalCOGS = sales.reduce((sum, s) => sum + s.totalCost, 0);
-  const grossProfit = (grossSales - returns - totalCOGS) * profitMarginMultiplier;
+  const grossProfit = (netSales - totalCOGS) * profitMarginMultiplier;
 
   const totalPurchase = purchaseOrders.reduce((sum, po) => sum + po.totalCost, 0);
   const totalExpense = expenses.reduce((sum, e) => sum + e.amount, 0);
   const totalDamage = damageLogs.reduce((sum, d) => sum + d.totalLoss, 0);
 
-  const netProfit = grossProfit - totalExpense - totalDamage - referralExpense;
+  const netProfit = grossProfit - totalExpense - totalDamage - (referralExpense - specialInSales);
 
   const totalCredit = grossSales;
   const totalDebit = totalPurchase + totalExpense + returns + totalDamage;
@@ -186,6 +195,7 @@ export function buildStatementTotals(input: BuildStatementInput): StatementTotal
     grossSales,
     customerReturns: returns,
     referralExpense,
+    specialInSales,
     netSales,
 
     totalCOGS,
@@ -198,6 +208,22 @@ export function buildStatementTotals(input: BuildStatementInput): StatementTotal
     netProfit,
     isProfit: netProfit >= 0
   };
+}
+
+/** Summary lines, top to bottom, for screen and PDF. Zero optional lines are left out. */
+export function statementSummaryRows(t: StatementTotals, grossProfitLabel = 'Gross profit'): [string, number, 'total' | 'grand' | 'line'][] {
+  const rows: [string, number, 'total' | 'grand' | 'line'][] = [['Sales', t.grossSales, 'line']];
+  if (t.customerReturns > 0) rows.push(['Returns refunded', -t.customerReturns, 'line']);
+  if (t.specialInSales > 0) rows.push(['Special discounts', -t.specialInSales, 'line']);
+  rows.push(['Net sales', t.netSales, 'total']);
+  rows.push(['Cost of goods sold', -t.totalCOGS, 'line']);
+  rows.push([grossProfitLabel, t.grossProfit, 'total']);
+  rows.push(['Operating expenses', -t.totalExpense, 'line']);
+  if (t.totalDamage > 0) rows.push(['Damaged stock', -t.totalDamage, 'line']);
+  const payout = t.referralExpense - t.specialInSales;
+  if (payout > 0) rows.push(['Referral payouts', -payout, 'line']);
+  rows.push([t.isProfit ? 'Net profit' : 'Net loss', t.netProfit, 'grand']);
+  return rows;
 }
 
 export const STATEMENT_TYPE_LABEL: Record<StatementEntryType, string> = {

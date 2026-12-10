@@ -46,8 +46,10 @@ const CUSTOMER_TYPE_LABEL: Record<Customer['customerType'], string> = {
 /** Posted (non-draft) sales only. */
 export const isPosted = (s: SaleInvoice) => !s.isDraft && s.paymentStatus !== 'draft';
 
-/** What the sale is worth to us: total less referral payout and returns. */
-export const netOf = (s: SaleInvoice) => s.grandTotal - (s.specialDiscount || 0) - (s.returnedAmount || 0);
+/** What the sale is worth to us: total less returns and, by default, the referral payout. */
+export const netOfSale = (s: SaleInvoice, lessSpecial = true) =>
+  s.grandTotal - (lessSpecial ? s.specialDiscount || 0 : 0) - (s.returnedAmount || 0);
+export const netOf = netOfSale;
 
 export interface DashboardInput {
   sales: SaleInvoice[];
@@ -60,10 +62,14 @@ export interface DashboardInput {
   scope: Scope;
   now: Date;
   range: Range;
+  /** Deduct special (referral) discounts from sales figures. Default true. */
+  lessSpecial?: boolean;
 }
 
 export function buildDashboard(input: DashboardInput) {
   const { scope, now } = input;
+  const lessSpecial = input.lessSpecial !== false;
+  const netOf = (s: SaleInvoice) => netOfSale(s, lessSpecial);
   const inScope = <T extends { business?: string }>(x: T) => scope === 'all' || x.business === scope;
 
   const sales = input.sales.filter(isPosted).filter(inScope);
@@ -124,7 +130,7 @@ export function buildDashboard(input: DashboardInput) {
   const byCategory = topWithOther([...catMap.entries()].map(([label, value]) => ({ label, value })), 6);
 
   // Trend
-  const trend = buildTrend(sales, now, input.range);
+  const trend = buildTrend(sales, now, input.range, lessSpecial);
   const spark = buildTrend(sales, now, '14d').points;
 
   // Stock
@@ -236,7 +242,8 @@ function topWithOther(rows: { label: string; value: number }[], n: number) {
   return [...sorted.slice(0, n - 1), { label: 'Other', value: rest }];
 }
 
-function buildTrend(sales: SaleInvoice[], now: Date, range: Range) {
+function buildTrend(sales: SaleInvoice[], now: Date, range: Range, lessSpecial = true) {
+  const netOf = (s: SaleInvoice) => netOfSale(s, lessSpecial);
   const points: { key: string; label: string; short: string; value: number; count: number }[] = [];
   if (range === '12m') {
     for (let i = 11; i >= 0; i--) {

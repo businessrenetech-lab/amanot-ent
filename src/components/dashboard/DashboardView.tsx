@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import type { BusinessType, SaleInvoice } from '../../types';
 import { buildDashboard, dayKey } from './dashboardData';
+import { useLessSpecial } from '../../utils/specialDiscountView';
+import { SpecialDiscountSwitch } from '../common/SpecialDiscountSwitch';
 import { ArrowDownRight, ArrowUpRight, ShoppingCart, PackageX, ChevronRight } from 'lucide-react';
 
 // ---------------------------------------------------------------------------
@@ -339,6 +341,7 @@ export const DashboardView: React.FC = () => {
     setActiveReceiptInvoice
   } = useApp();
   const [range, setRange] = useState<'14d' | '30d' | '12m'>('30d');
+  const [lessSpecial] = useLessSpecial();
 
   const canSeeMoney = currentUser.role === 'super_admin' || !!currentUser.permissions.canViewGlobalReports;
   const now = new Date();
@@ -355,10 +358,11 @@ export const DashboardView: React.FC = () => {
         customerReturns,
         scope: activeBusiness,
         now,
-        range
+        range,
+        lessSpecial
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sales, products, customers, installmentPlans, quotations, expenses, customerReturns, activeBusiness, range, dayKey(now)]
+    [sales, products, customers, installmentPlans, quotations, expenses, customerReturns, activeBusiness, range, lessSpecial, dayKey(now)]
   );
 
   const hour = now.getHours();
@@ -386,12 +390,15 @@ export const DashboardView: React.FC = () => {
           </h1>
           <p className="mt-0.5 text-sm" style={{ color: C.muted }}>Here is how {dateLabel} is going.</p>
         </div>
-        <button
-          onClick={() => setActiveTab('pos')}
-          className="h-10 px-4 rounded-lg text-sm font-semibold text-white flex items-center gap-2 bg-[#2E3192] hover:bg-[#25277A]"
-        >
-          <ShoppingCart className="w-4 h-4" /> New sale
-        </button>
+        <div className="flex items-center gap-2">
+          {canSeeMoney && <SpecialDiscountSwitch />}
+          <button
+            onClick={() => setActiveTab('pos')}
+            className="h-10 px-4 rounded-lg text-sm font-semibold text-white flex items-center gap-2 bg-[#2E3192] hover:bg-[#25277A]"
+          >
+            <ShoppingCart className="w-4 h-4" /> New sale
+          </button>
+        </div>
       </div>
 
       {/* Today: the one bold panel */}

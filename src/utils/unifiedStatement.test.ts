@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CustomerReturn, DamageLog, Expense, PurchaseOrder, SaleInvoice } from '../types';
-import { buildStatementEntries, buildStatementTotals } from './unifiedStatement';
+import { buildStatementEntries, buildStatementTotals, statementSummaryRows } from './unifiedStatement';
 
 const sale = (
   id: string,
@@ -129,12 +129,32 @@ test('the summary figures reconcile down to net profit', () => {
   assert.equal(totals.referralExpense, 3000);
   assert.equal(totals.netSales, 95000);          // 100000 - 2000 - 3000
   assert.equal(totals.totalCOGS, 70000);
-  assert.equal(totals.grossProfit, 28000);       // (100000 - 2000) - 70000
+  assert.equal(totals.grossProfit, 25000);       // net sales 95000 - 70000
   assert.equal(totals.totalPurchase, 30000);
   assert.equal(totals.totalExpense, 5000);
   assert.equal(totals.totalDamage, 1000);
-  assert.equal(totals.netProfit, 19000);         // 28000 - 5000 - 1000 - 3000
+  assert.equal(totals.netProfit, 19000);         // 25000 - 5000 - 1000
   assert.equal(totals.isProfit, true);
+});
+
+test('special discounts can be shown before net sales instead, with the same net profit', () => {
+  const input = {
+    sales: [sale('INV-1', '2026-07-01', 100000, 70000, { specialDiscount: 3000, referralName: 'Karim' })],
+    purchaseOrders: [],
+    expenses: [expense('EXP-1', '2026-07-01', 5000)]
+  };
+  const on = buildStatementTotals(input);
+  const off = buildStatementTotals({ ...input, lessSpecial: false });
+
+  assert.equal(on.netSales, 97000);
+  assert.equal(off.netSales, 100000);
+  assert.equal(off.specialInSales, 0);
+  assert.equal(off.grossProfit, 30000);
+  assert.equal(on.netProfit, off.netProfit);    // 22000 either way
+  assert.deepEqual(statementSummaryRows(off).map((r) => r[0]), [
+    'Sales', 'Net sales', 'Cost of goods sold', 'Gross profit', 'Operating expenses', 'Referral payouts', 'Net profit'
+  ]);
+  assert.ok(statementSummaryRows(on).some((r) => r[0] === 'Special discounts'));
 });
 
 test('a loss is reported as a loss, not a negative profit flag', () => {

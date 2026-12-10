@@ -1,5 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { specialDiscountByAccount, useLessSpecial } from '../../utils/specialDiscountView';
+import { SpecialDiscountSwitch } from '../common/SpecialDiscountSwitch';
 import { Account, AccountType, AccountTransfer, SupplierPayment, BusinessType } from '../../types';
 import { BUSINESS_LABELS, getBusinessAccounts } from '../../utils/paymentAccounts';
 import {
@@ -44,8 +46,16 @@ export const AccountsView: React.FC = () => {
     purchaseOrders,
     activeBusiness,
     currentUser,
-    showToast
+    showToast,
+    sales
   } = useApp();
+
+  // Special (referral) discounts are paid out after the customer pays in full,
+  // so by default balances are shown less what was paid out of each account.
+  const [lessSpecial] = useLessSpecial();
+  const specialByAccount = useMemo(() => specialDiscountByAccount(sales), [sales]);
+  const balanceOf = (a: { id: string; currentBalance: number }) =>
+    a.currentBalance - (lessSpecial ? specialByAccount[a.id] || 0 : 0);
 
   const [activeSubTab, setActiveSubTab] = useState<'accounts' | 'transfers' | 'supplier_payments'>('accounts');
 
@@ -135,14 +145,18 @@ export const AccountsView: React.FC = () => {
     let bank = 0;
     let mfs = 0;
     let cheque = 0;
+    let special = 0;
     filteredAccounts.forEach((a) => {
-      if (a.type === 'cash') cash += a.currentBalance;
-      if (a.type === 'bank') bank += a.currentBalance;
-      if (a.type === 'mfs') mfs += a.currentBalance;
-      if (a.type === 'cheque') cheque += a.currentBalance;
+      const bal = balanceOf(a);
+      if (a.type === 'cash') cash += bal;
+      if (a.type === 'bank') bank += bal;
+      if (a.type === 'mfs') mfs += bal;
+      if (a.type === 'cheque') cheque += bal;
+      if (a.type !== 'cheque') special += specialByAccount[a.id] || 0;
     });
-    return { cash, bank, mfs, cheque, grand: cash + bank + mfs };
-  }, [filteredAccounts]);
+    return { cash, bank, mfs, cheque, grand: cash + bank + mfs, special };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredAccounts, specialByAccount, lessSpecial]);
 
   // Filtering Transfers
   const filteredTransfers = useMemo(() => {
@@ -449,6 +463,7 @@ export const AccountsView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <SpecialDiscountSwitch />
           <button
             onClick={handleOpenAddAccount}
             className="flex items-center gap-2 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow transition"
@@ -510,7 +525,13 @@ export const AccountsView: React.FC = () => {
             <Landmark className="w-5 h-5 text-amber-400" />
           </div>
           <p className="text-2xl font-black font-mono text-amber-400 mt-2">৳{totals.grand.toLocaleString()}</p>
-          <p className="text-[10px] text-slate-400 mt-1">Combined total store accounts</p>
+          <p className="text-[10px] text-slate-400 mt-1">
+            {totals.special > 0
+              ? lessSpecial
+                ? `After ৳${totals.special.toLocaleString()} special discounts`
+                : `৳${(totals.grand - totals.special).toLocaleString()} after special discounts`
+              : 'Combined total store accounts'}
+          </p>
         </div>
       </div>
 
@@ -650,7 +671,14 @@ export const AccountsView: React.FC = () => {
                       </div>
                       <div className="text-right">
                         <span className="text-[10px] font-bold text-slate-400 block uppercase">Current Balance</span>
-                        <span className="font-mono font-black text-emerald-600 text-sm">৳{acc.currentBalance.toLocaleString()}</span>
+                        <span className="font-mono font-black text-emerald-600 text-sm">৳{balanceOf(acc).toLocaleString()}</span>
+                        {(specialByAccount[acc.id] || 0) > 0 && (
+                          <span className="block text-[10px] text-slate-400 mt-0.5">
+                            {lessSpecial
+                              ? `৳${acc.currentBalance.toLocaleString()} before special discounts`
+                              : `৳${(acc.currentBalance - specialByAccount[acc.id]).toLocaleString()} after special discounts`}
+                          </span>
+                        )}
                       </div>
                     </div>
 
